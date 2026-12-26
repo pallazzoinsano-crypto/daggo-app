@@ -1,0 +1,74 @@
+Daggo — Atualização ERP 1.0.2 + PDV 1.1 (26/12/2026)
+=====================================================
+
+O QUE MUDA
+- PDV (celular): o botão flutuante "Servidor" saiu de cima do carrinho.
+  Para trocar o endereço do servidor agora:
+  * engrenagem no topo -> Configurações -> campo "Endereço do servidor"
+    -> botão "Salvar servidor"; ou
+  * link "Configurar servidor" na tela de login.
+  O endereço salvo continua o mesmo (padrão http://192.168.0.126:3000).
+- ERP (PC): versão 1.0.2. Nenhuma tela foi alterada nesta atualização:
+  o tema escuro grafite + laranja que já estava no código continua,
+  e o menu Vendas continua como estava (Pedido NFC-e e Intermediador
+  Marketplace seguem lá; a limpeza do menu não entrou).
+- Cache/PWA subiu para v21, para o celular e o navegador pegarem os
+  arquivos novos sem ficar presos na versão antiga.
+
+O QUE ESTA ATUALIZAÇÃO PRESERVA
+- Clientes, produtos, vendas e configurações do programa instalado
+  ficam em %APPDATA%\Daggo ERP (dados em %APPDATA%\Daggo ERP\data e
+  o .env em %APPDATA%\Daggo ERP\.env), fora da pasta do programa.
+  Instalar a 1.0.2 por cima NÃO apaga nada disso.
+- No celular, instale o Daggo-PDV.apk novo POR CIMA do atual, sem
+  desinstalar: login, carrinho e vendas pendentes offline ficam.
+- Este ZIP não tem .env nem dados (backend/data ficou de fora).
+
+COMO APLICAR NO PC (um comando só)
+1. Baixe daggo-atualizacao-erp-1.0.2.zip para a pasta Downloads.
+2. Feche o Daggo ERP.
+3. Abra o PowerShell, cole o comando abaixo e aperte Enter:
+
+Expand-Archive "$env:USERPROFILE\Downloads\daggo-atualizacao-erp-1.0.2.zip" -DestinationPath "D:\projeto Daggo 0.0.1" -Force; cd "D:\projeto Daggo 0.0.1\desktop"; npm run dist
+
+4. Quando terminar, o instalador novo estará em
+   D:\projeto Daggo 0.0.1\desktop\dist\Daggo-ERP-Setup-1.0.2.exe
+   Rode ele e instale por cima, sem desinstalar o atual.
+   Se o Windows mostrar aviso de proteção (instalador sem assinatura
+   digital): Mais informações -> Executar assim mesmo.
+5. Abra pelo atalho Daggo ERP e confira se clientes e produtos
+   continuam aparecendo.
+
+ARQUIVOS DESTE ZIP (colados por cima do projeto)
+- desktop/package.json   versão 1.0.1 -> 1.0.2
+- sw.js                  cache daggo-app-v21
+- pwa-update.js          registro do service worker v21
+- erp.html               referência pwa-update.js?v=21
+- pdv.html               referência pwa-update.js?v=21
+- entregador.html        referência pwa-update.js?v=21
+- daggo-config.js        ponte de servidor do APK do PDV (fonte,
+                         para o projeto ficar sincronizado com o APK;
+                         a página web não usa este arquivo)
+- LEIA-ME-ATUALIZACAO.txt  este arquivo
+
+TESTES FEITOS ANTES DA ENTREGA
+- Sintaxe conferida (node --check) em pdv.js, erp.js, entregador.js,
+  ia.js, sw.js, pwa-update.js, daggo-config.js, desktop/main.js,
+  backend/server.mjs e backend/store.mjs.
+- Teste offline do backend passou: venda do PDV reenviada não duplica
+  nem baixa estoque duas vezes; ações do Entregador também não duplicam.
+- APK Daggo PDV 1.1 (versionCode 2) assinado com a mesma chave do 1.0,
+  então instala por cima mantendo os dados do aparelho. Ícone da caixa
+  registradora mantido. Telas do APK são as do código atual enviado.
+
+LIMITAÇÕES
+- O instalador .exe é gerado no seu PC pelo comando acima (aqui não
+  gera .exe de Windows). Sem assinatura digital, o SmartScreen pode avisar.
+- O APK é versão de teste (assinatura debug), instala direto no aparelho;
+  ainda não é versão de Play Store.
+- O teste no aparelho (instalar por cima, abrir, vender offline e
+  sincronizar) ainda precisa ser feito no seu celular.
+- PDV e Entregador continuam falando com o PC na mesma Wi-Fi
+  (192.168.0.126:3000). Hospedagem online é etapa separada.
+- O aplicativo Daggo Entregas não foi atualizado nesta leva; o botão
+  flutuante dele continua como estava.

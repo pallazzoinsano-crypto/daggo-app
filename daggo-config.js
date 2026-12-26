@@ -1,0 +1,178 @@
+/* Daggo APK — endereço do servidor e ponte de API.
+   As telas rodam de dentro do APK; as chamadas /api/ vão para o servidor
+   configurado aqui (PC na mesma Wi-Fi por enquanto, hospedagem depois).
+   Para trocar o endereço (sem botão flutuante, para não atrapalhar o uso):
+   - PDV: engrenagem no topo -> Configurações -> campo "Endereço do servidor".
+   - Entregas: engrenagem no topo da tela.
+   - Nos dois: link "Configurar servidor" na tela de login. */
+(function () {
+  'use strict';
+  var KEY = 'daggo:server';
+  var DEFAULT_SERVER = 'http://192.168.0.126:3000';
+
+  function normalize(value) {
+    var v = String(value || '').trim();
+    if (!v) return '';
+    if (!/^https?:\/\//i.test(v)) v = 'http://' + v;
+    return v.replace(/\/+$/, '');
+  }
+
+  var saved = '';
+  try { saved = normalize(localStorage.getItem(KEY)); } catch (e) { /* ignore */ }
+  window.DAGGO_SERVER = saved || DEFAULT_SERVER;
+  window.DAGGO_APK = true;
+
+  var originalFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    try {
+      var url = typeof input === 'string' ? input : (input && input.url) || '';
+      var rewritten = null;
+      if (url.indexOf('/api/') === 0) {
+        rewritten = window.DAGGO_SERVER + url;
+      } else if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i.test(url)) {
+        rewritten = window.DAGGO_SERVER + url.replace(/^https?:\/\/[^/]+/i, '');
+      }
+      if (rewritten) {
+        input = typeof input === 'string' ? rewritten : new Request(rewritten, input);
+      }
+    } catch (e) { /* mantém a chamada original */ }
+    return originalFetch(input, init);
+  };
+
+  function saveServer(value) {
+    var next = normalize(value);
+    if (!next) return false;
+    try { localStorage.setItem(KEY, next); } catch (e) { /* ignore */ }
+    window.DAGGO_SERVER = next;
+    window.alert('Servidor salvo: ' + next + '\nO app vai recarregar.');
+    window.location.reload();
+    return true;
+  }
+
+  function promptServer() {
+    var value = window.prompt(
+      'Endereço do servidor Daggo\n(PC ligado, na mesma Wi-Fi do celular)',
+      window.DAGGO_SERVER
+    );
+    if (value === null) return;
+    saveServer(value);
+  }
+
+  /* Link discreto na tela de login (no fluxo da página, nada flutuante),
+     para trocar o endereço mesmo antes de conseguir entrar. */
+  function addLoginServerLink() {
+    if (document.getElementById('daggoServerLoginLink')) return;
+    var card = document.querySelector('.login-card') ||
+               document.querySelector('.login-gate') ||
+               document.querySelector('.login');
+    if (!card) return;
+    var wrap = document.createElement('div');
+    wrap.style.cssText = 'text-align:center;margin-top:14px';
+    var link = document.createElement('button');
+    link.id = 'daggoServerLoginLink';
+    link.type = 'button';
+    link.textContent = '⚙ Configurar servidor';
+    link.title = 'Endereço do servidor Daggo';
+    link.style.cssText = [
+      'background:none', 'border:none', 'cursor:pointer',
+      'color:inherit', 'opacity:.65', 'padding:8px 12px',
+      'font:600 13px system-ui,sans-serif', 'text-decoration:underline'
+    ].join(';');
+    link.addEventListener('click', promptServer);
+    wrap.appendChild(link);
+    card.appendChild(wrap);
+  }
+
+  /* PDV: campo dentro do modal de Configurações que já existe
+     (engrenagem no topo), no fluxo normal do formulário. */
+  function addPdvConfigField() {
+    var modal = document.getElementById('configModal');
+    if (!modal || document.getElementById('daggoServerInput')) return false;
+    var body = modal.querySelector('.modal-body');
+    if (!body) return false;
+
+    var field = document.createElement('div');
+    field.className = 'field';
+    field.style.marginTop = '16px';
+
+    var label = document.createElement('label');
+    label.setAttribute('for', 'daggoServerInput');
+    label.textContent = 'Endereço do servidor';
+    field.appendChild(label);
+
+    var row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:8px;align-items:stretch';
+
+    var input = document.createElement('input');
+    input.id = 'daggoServerInput';
+    input.className = 'input';
+    input.type = 'url';
+    input.autocomplete = 'off';
+    input.autocapitalize = 'off';
+    input.spellcheck = false;
+    input.placeholder = 'http://192.168.0.126:3000';
+    input.value = window.DAGGO_SERVER;
+    input.style.flex = '1';
+    row.appendChild(input);
+
+    var save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'btn-primary';
+    save.textContent = 'Salvar servidor';
+    save.addEventListener('click', function () { saveServer(input.value); });
+    row.appendChild(save);
+    field.appendChild(row);
+
+    var hint = document.createElement('p');
+    hint.className = 'hint-inline';
+    hint.textContent = 'Endereço do PC com o ERP ligado, na mesma Wi-Fi do celular. Só mude se o IP do computador mudar.';
+    field.appendChild(hint);
+
+    body.appendChild(field);
+
+    /* Mantém o campo com o endereço atual ao abrir as configurações. */
+    var topBtn = document.getElementById('btnConfigTop');
+    if (topBtn) {
+      topBtn.addEventListener('click', function () {
+        input.value = window.DAGGO_SERVER;
+      });
+    }
+    return true;
+  }
+
+  /* Entregas: engrenagem na barra superior existente, ao lado de
+     Atualizar/Sair. Fica no topo, longe dos botões de ação do rodapé. */
+  function addEntregasTopButton() {
+    if (document.getElementById('daggoServerTopBtn')) return false;
+    var actions = document.querySelector('.top-actions');
+    if (!actions) return false;
+    var btn = document.createElement('button');
+    btn.id = 'daggoServerTopBtn';
+    btn.type = 'button';
+    btn.className = 'tb-btn';
+    btn.title = 'Endereço do servidor';
+    btn.setAttribute('aria-label', 'Endereço do servidor');
+    btn.innerHTML = '<span class="mi">settings</span>';
+    btn.addEventListener('click', promptServer);
+    var logout = document.getElementById('btnLogout');
+    if (logout && logout.parentNode === actions) {
+      actions.insertBefore(btn, logout);
+    } else {
+      actions.appendChild(btn);
+    }
+    return true;
+  }
+
+  function init() {
+    var old = document.getElementById('daggoServerBtn');
+    if (old) old.remove();
+    addLoginServerLink();
+    if (!addPdvConfigField()) addEntregasTopButton();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

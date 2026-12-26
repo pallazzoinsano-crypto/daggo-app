@@ -1,0 +1,1356 @@
+﻿RELATORIO DO PROJETO DAGGO
+Gerado em: 2026-12-25 20:40:19
+Pasta analisada: D:\projeto Daggo 0.0.1
+Seguranca: este relatorio NAO le o conteudo do .env nem dos arquivos de dados.
+
+================================================================================
+1. ESTRUTURA PRINCIPAL
+================================================================================
+PASTA: D:\projeto Daggo 0.0.1
+ARQUIVO	918	D:\projeto Daggo 0.0.1\.env
+ARQUIVO	1968	D:\projeto Daggo 0.0.1\Abrir Daggo ERP.nativo.bat
+ARQUIVO	63	D:\projeto Daggo 0.0.1\'Adicionar
+PASTA		D:\projeto Daggo 0.0.1\assets
+PASTA		D:\projeto Daggo 0.0.1\backend
+ARQUIVO	12686	D:\projeto Daggo 0.0.1\COMO-INSTALAR.md
+PASTA		D:\projeto Daggo 0.0.1\desktop
+ARQUIVO	37679	D:\projeto Daggo 0.0.1\entregador.css
+ARQUIVO	7580	D:\projeto Daggo 0.0.1\entregador.html
+ARQUIVO	81691	D:\projeto Daggo 0.0.1\entregador.js
+PASTA		D:\projeto Daggo 0.0.1\ERP
+ARQUIVO	32724	D:\projeto Daggo 0.0.1\erp.css
+ARQUIVO	3831	D:\projeto Daggo 0.0.1\erp.html
+ARQUIVO	377952	D:\projeto Daggo 0.0.1\erp.js
+PASTA		D:\projeto Daggo 0.0.1\Files
+ARQUIVO	113	D:\projeto Daggo 0.0.1\gerar-relatorio.bat
+ARQUIVO	6245	D:\projeto Daggo 0.0.1\ia.css
+ARQUIVO	10455	D:\projeto Daggo 0.0.1\ia.js
+PASTA		D:\projeto Daggo 0.0.1\icons
+ARQUIVO	24758	D:\projeto Daggo 0.0.1\index.html
+ARQUIVO	50	D:\projeto Daggo 0.0.1\'Instalar'
+ARQUIVO	6946	D:\projeto Daggo 0.0.1\Instalar Daggo ERP.bat
+ARQUIVO	49155	D:\projeto Daggo 0.0.1\pdv.css
+ARQUIVO	24518	D:\projeto Daggo 0.0.1\pdv.html
+ARQUIVO	136631	D:\projeto Daggo 0.0.1\pdv.js
+ARQUIVO	1752	D:\projeto Daggo 0.0.1\pwa-update.js
+ARQUIVO	4127	D:\projeto Daggo 0.0.1\relatorio-daggo.ps1
+ARQUIVO	1966	D:\projeto Daggo 0.0.1\sw.js
+PASTA: D:\projeto Daggo 0.0.1\backend
+ARQUIVO	3809	D:\projeto Daggo 0.0.1\backend\asaas.mjs
+ARQUIVO	1154	D:\projeto Daggo 0.0.1\backend\catalog.mjs
+PASTA		D:\projeto Daggo 0.0.1\backend\data
+ARQUIVO	4360	D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs
+ARQUIVO	3685	D:\projeto Daggo 0.0.1\backend\message.mjs
+ARQUIVO	444	D:\projeto Daggo 0.0.1\backend\package.json
+ARQUIVO	5463	D:\projeto Daggo 0.0.1\backend\pdv-catalog.mjs
+ARQUIVO	10980	D:\projeto Daggo 0.0.1\backend\README.md
+ARQUIVO	113439	D:\projeto Daggo 0.0.1\backend\server.mjs
+ARQUIVO	38666	D:\projeto Daggo 0.0.1\backend\store.mjs
+ARQUIVO	33134	D:\projeto Daggo 0.0.1\backend\test-flow.mjs
+ARQUIVO	1080	D:\projeto Daggo 0.0.1\backend\test-sandbox-checkout.mjs
+ARQUIVO	9187	D:\projeto Daggo 0.0.1\backend\test-server.mjs
+PASTA: D:\projeto Daggo 0.0.1\backend\data
+ARQUIVO	3695	D:\projeto Daggo 0.0.1\backend\data\customers.json
+ARQUIVO	11593	D:\projeto Daggo 0.0.1\backend\data\erp.json
+ARQUIVO	14029	D:\projeto Daggo 0.0.1\backend\data\finance.json
+ARQUIVO	4130	D:\projeto Daggo 0.0.1\backend\data\orders.json
+ARQUIVO	1671083	D:\projeto Daggo 0.0.1\backend\data\photos.json
+ARQUIVO	8270	D:\projeto Daggo 0.0.1\backend\data\products.json
+ARQUIVO	30237	D:\projeto Daggo 0.0.1\backend\data\sales.json
+ARQUIVO	134	D:\projeto Daggo 0.0.1\backend\data\videos.json
+PASTA: D:\projeto Daggo 0.0.1\desktop
+ARQUIVO	2323	D:\projeto Daggo 0.0.1\desktop\main.js
+PASTA		D:\projeto Daggo 0.0.1\desktop\node_modules
+ARQUIVO	318	D:\projeto Daggo 0.0.1\desktop\package.json
+ARQUIVO	30768	D:\projeto Daggo 0.0.1\desktop\package-lock.json
+PASTA: D:\projeto Daggo 0.0.1\icons
+ARQUIVO	12384	D:\projeto Daggo 0.0.1\icons\daggo-orange-192.png
+ARQUIVO	95617	D:\projeto Daggo 0.0.1\icons\daggo-orange-512.png
+ARQUIVO	21809	D:\projeto Daggo 0.0.1\icons\daggo-orange-apple-180.png
+ARQUIVO	78678	D:\projeto Daggo 0.0.1\icons\daggo-orange-maskable-512.png
+PASTA: D:\projeto Daggo 0.0.1\assets
+ARQUIVO	693	D:\projeto Daggo 0.0.1\assets\daggo-ia.svg
+ARQUIVO	155276	D:\projeto Daggo 0.0.1\assets\material-icons-outlined.woff2
+PASTA: D:\projeto Daggo 0.0.1\ERP
+PASTA: D:\projeto Daggo 0.0.1\Files
+PASTA		D:\projeto Daggo 0.0.1\Files\Daggo
+
+================================================================================
+2. PACKAGE.JSON DO BACKEND E DO DESKTOP
+================================================================================
+ARQUIVO: D:\projeto Daggo 0.0.1\backend\package.json
+{
+  "name": "daggo-quimica-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Backend da Daggo QuÃ­mica: boleto Asaas + webhook + avisos no WhatsApp (Z-API Omni).",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --env-file=../.env server.mjs",
+    "test": "node test-flow.mjs",
+    "test:server": "node test-server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
+ARQUIVO: D:\projeto Daggo 0.0.1\desktop\package.json
+{
+  "name": "daggo-erp-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Aplicativo desktop (PC) da Daggo - servidor + ERP.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "start:server": "node ../backend/server.mjs"
+  },
+  "devDependencies": {
+    "electron": "^31.0.0"
+  }
+}
+
+================================================================================
+3. MAIN.JS DO DESKTOP
+================================================================================
+ARQUIVO: D:\projeto Daggo 0.0.1\desktop\main.js
+const { app, BrowserWindow, shell } = require('electron');
+const path = require('path');
+const { spawn } = require('child_process');
+const http = require('http');
+
+const PORT = process.env.PORT || '3000';
+let serverProcess = null;
+
+function startServer() {
+  const serverPath = path.resolve(__dirname, '..', 'backend', 'server.mjs');
+  const nodeCmd = process.platform === 'win32' ? 'node' : 'node';
+  serverProcess = spawn(nodeCmd, [serverPath], {
+    cwd: path.resolve(__dirname, '..', 'backend'),
+    env: { ...process.env, PORT },
+    stdio: 'inherit',
+    shell: process.platform === 'win32'
+  });
+  serverProcess.on('error', (err) => console.error('[desktop] falha ao iniciar servidor:', err.message));
+  serverProcess.on('exit', (code) => console.log('[desktop] servidor encerrou:', code));
+}
+
+function waitForServer(url, timeoutMs = 15000) {
+  const start = Date.now();
+  return new Promise((resolve, reject) => {
+    const tick = () => {
+      const req = http.get(url, (res) => {
+        res.resume();
+        resolve();
+      });
+      req.on('error', () => {
+        if (Date.now() - start > timeoutMs) return reject(new Error('Servidor nÃ£o respondeu a tempo.'));
+        setTimeout(tick, 400);
+      });
+      req.setTimeout(2000, () => { req.destroy(); });
+    };
+    tick();
+  });
+}
+
+async function createWindow() {
+  const win = new BrowserWindow({
+    width: 1360,
+    height: 860,
+    minWidth: 1024,
+    minHeight: 700,
+    autoHideMenuBar: true,
+    title: 'Daggo ERP',
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
+  await win.loadURL(`http://localhost:${PORT}/erp.html`);
+}
+
+app.whenReady().then(async () => {
+  startServer();
+  try {
+    await waitForServer(`http://localhost:${PORT}/api/health`);
+  } catch (err) {
+    console.error('[desktop]', err.message);
+  }
+  await createWindow();
+
+  app.on('activate', async () => {
+    if (BrowserWindow.getAllWindows().length === 0) await createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('before-quit', () => {
+  if (serverProcess && !serverProcess.killed) {
+    try { serverProcess.kill(); } catch {}
+  }
+});
+
+================================================================================
+4. SERVICE WORKER E ATUALIZACAO PWA
+================================================================================
+ARQUIVO: D:\projeto Daggo 0.0.1\sw.js
+const CACHE = 'daggo-app-v16';
+const APP_SHELL = [
+  '/pdv.html', '/pdv.css', '/pdv.js', '/pwa-update.js',
+  '/ia.css', '/ia.js', '/assets/daggo-ia.svg',
+  '/erp.html', '/erp.css', '/erp.js',
+  '/entregador.html', '/entregador.css', '/entregador.js',
+  '/vendor/leaflet/leaflet.css', '/vendor/leaflet/leaflet.js',
+  '/vendor/leaflet/images/layers.png', '/vendor/leaflet/images/layers-2x.png',
+  '/vendor/leaflet/images/marker-icon.png', '/vendor/leaflet/images/marker-icon-2x.png',
+  '/vendor/leaflet/images/marker-shadow.png',
+  '/assets/material-icons-outlined.woff2',
+  '/icon.svg',
+  '/manifest-pdv.webmanifest', '/manifest-erp.webmanifest', '/manifest-entregador.webmanifest',
+  '/icons/daggo-orange-192.png', '/icons/daggo-orange-512.png', '/icons/daggo-orange-maskable-512.png',
+  '/icons/daggo-orange-apple-180.png'
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET') return;
+  if (url.pathname.startsWith('/api/')) {
+    event.respondWith(fetch(event.request).catch(() => caches.match(event.request)));
+    return;
+  }
+  event.respondWith(
+    fetch(event.request).then((response) => {
+      if (response && response.ok) {
+        const copy = response.clone();
+        caches.open(CACHE).then((cache) => cache.put(event.request, copy)).catch(() => {});
+      }
+      return response;
+    }).catch(() => caches.match(event.request, { ignoreSearch: true }))
+  );
+});
+ARQUIVO: D:\projeto Daggo 0.0.1\pwa-update.js
+(() => {
+  'use strict';
+  // AtualizaÃ§Ã£o automÃ¡tica da versÃ£o instalada (PWA) em PC e celular.
+  // Quando uma nova versÃ£o do servidor Ã© publicada, o service worker Ã© atualizado,
+  // ativado sem esperar e o app recarrega sozinho para usar os arquivos novos.
+  if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return;
+
+  const CHECK_MS = 2 * 60 * 1000;
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+
+  function reloadForNewVersion() {
+    if (reloading) return;
+    reloading = true;
+    location.reload();
+  }
+
+  function activateWaiting(sw) {
+    if (sw && sw.state === 'installed' && navigator.serviceWorker.controller) {
+      sw.postMessage({ type: 'SKIP_WAITING' });
+    }
+  }
+
+  function checkUpdate() {
+    if (navigator.onLine === false) return Promise.resolve();
+    return navigator.serviceWorker.getRegistration()
+      .then((reg) => {
+        if (!reg) return navigator.serviceWorker.register('/sw.js');
+        activateWaiting(reg.waiting);
+        return reg.update();
+      })
+      .catch(() => {});
+  }
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController) reloadForNewVersion();
+  });
+
+  navigator.serviceWorker.register('/sw.js').then((reg) => {
+    reg.addEventListener('updatefound', () => {
+      const sw = reg.installing;
+      if (sw) sw.addEventListener('statechange', () => activateWaiting(sw));
+    });
+    activateWaiting(reg.waiting);
+    return reg.update();
+  }).catch(() => {});
+
+  window.addEventListener('online', checkUpdate);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkUpdate();
+  });
+  setInterval(checkUpdate, CHECK_MS);
+})();
+
+================================================================================
+5. MANIFEST, SERVICE WORKER E INSTALACAO NOS HTML
+================================================================================
+D:\projeto Daggo 0.0.1\entregador.html:6: <meta name="theme-color" content="#b3260a">
+D:\projeto Daggo 0.0.1\entregador.html:7: <meta name="apple-mobile-web-app-capable" content="yes">
+D:\projeto Daggo 0.0.1\entregador.html:9: <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+D:\projeto Daggo 0.0.1\entregador.html:10: <meta name="apple-mobile-web-app-title" content="Daggo Entregas">
+D:\projeto Daggo 0.0.1\entregador.html:14: <link rel="manifest" href="manifest-entregador.webmanifest">
+D:\projeto Daggo 0.0.1\erp.html:6: <meta name="theme-color" content="#b3260a">
+D:\projeto Daggo 0.0.1\erp.html:7: <meta name="apple-mobile-web-app-capable" content="yes">
+D:\projeto Daggo 0.0.1\erp.html:9: <meta name="apple-mobile-web-app-title" content="Daggo ERP">
+D:\projeto Daggo 0.0.1\erp.html:12: <link rel="manifest" href="manifest-erp.webmanifest">
+D:\projeto Daggo 0.0.1\index.html:12: <link rel="manifest" href="manifest.webmanifest" />
+D:\projeto Daggo 0.0.1\index.html:13: <meta name="theme-color" content="#0e7c66" />
+D:\projeto Daggo 0.0.1\pdv.html:6: <meta name="theme-color" content="#b3260a">
+D:\projeto Daggo 0.0.1\pdv.html:7: <meta name="apple-mobile-web-app-capable" content="yes">
+D:\projeto Daggo 0.0.1\pdv.html:9: <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+D:\projeto Daggo 0.0.1\pdv.html:10: <meta name="apple-mobile-web-app-title" content="Daggo PDV">
+D:\projeto Daggo 0.0.1\pdv.html:14: <link rel="manifest" href="manifest-pdv.webmanifest">
+
+================================================================================
+6. OFFLINE, CACHE E ARMAZENAMENTO NO PDV E ENTREGADOR
+================================================================================
+D:\projeto Daggo 0.0.1\pdv.js:10: const CACHE_KEY = 'daggo:pdvCatalog';
+D:\projeto Daggo 0.0.1\pdv.js:51: const cached = loadCache();
+D:\projeto Daggo 0.0.1\pdv.js:53: token: localStorage.getItem(TOKEN_KEY) || '',
+D:\projeto Daggo 0.0.1\pdv.js:54: catalog: cached.products,
+D:\projeto Daggo 0.0.1\pdv.js:56: catalogReady: cached.products.length > 0,
+D:\projeto Daggo 0.0.1\pdv.js:59: cacheAt: cached.at || 0,
+D:\projeto Daggo 0.0.1\pdv.js:60: erpInfo: cached.info || emptyInfo(),
+D:\projeto Daggo 0.0.1\pdv.js:66: seller: localStorage.getItem(SELLER_KEY) || '',
+D:\projeto Daggo 0.0.1\pdv.js:67: sellerToken: localStorage.getItem(SELLER_TOKEN_KEY) || '',
+D:\projeto Daggo 0.0.1\pdv.js:71: viewMode: normalizeView(localStorage.getItem(VIEW_KEY)),
+D:\projeto Daggo 0.0.1\pdv.js:210: const raw = localStorage.getItem(CART_KEY);
+D:\projeto Daggo 0.0.1\pdv.js:226: try { localStorage.setItem(CART_KEY, JSON.stringify(state.cart)); } catch { /* ignore */ }
+D:\projeto Daggo 0.0.1\pdv.js:231: const raw = localStorage.getItem(CUSTOMER_KEY);
+D:\projeto Daggo 0.0.1\pdv.js:239: const raw = localStorage.getItem(PENDING_KEY);
+D:\projeto Daggo 0.0.1\pdv.js:246: try { localStorage.setItem(PENDING_KEY, JSON.stringify(state.pendingSales)); } catch { /* ignore */ }
+D:\projeto Daggo 0.0.1\pdv.js:249: function loadCache() {
+D:\projeto Daggo 0.0.1\pdv.js:251: const raw = localStorage.getItem(CACHE_KEY);
+D:\projeto Daggo 0.0.1\pdv.js:267: const raw = localStorage.getItem(SELLER_SESSION_KEY);
+D:\projeto Daggo 0.0.1\pdv.js:277: try { localStorage.setItem(SELLER_SESSION_KEY, JSON.stringify(state.sellerSession)); } catch { /* ignore */ }
+D:\projeto Daggo 0.0.1\pdv.js:280: function saveCache() {
+D:\projeto Daggo 0.0.1\pdv.js:281: state.cacheAt = Date.now();
+D:\projeto Daggo 0.0.1\pdv.js:283: localStorage.setItem(CACHE_KEY, JSON.stringify({
+D:\projeto Daggo 0.0.1\pdv.js:286: at: state.cacheAt
+D:\projeto Daggo 0.0.1\pdv.js:540: saveCache();
+D:\projeto Daggo 0.0.1\pdv.js:547: saveCache();
+D:\projeto Daggo 0.0.1\pdv.js:785: if (state.customer) localStorage.setItem(CUSTOMER_KEY, JSON.stringify(state.customer));
+D:\projeto Daggo 0.0.1\pdv.js:786: else localStorage.removeItem(CUSTOMER_KEY);
+D:\projeto Daggo 0.0.1\pdv.js:978: try { localStorage.setItem(VIEW_KEY, state.viewMode); } catch { /* ignore */ }
+D:\projeto Daggo 0.0.1\pdv.js:1547: if (hasPdvAuth() && navigator.onLine !== false) {
+D:\projeto Daggo 0.0.1\pdv.js:1926: if (navigator.onLine === false) {
+D:\projeto Daggo 0.0.1\pdv.js:1988: if (navigator.onLine === false) { toast('Sem conexão. Conecte-se ao servidor para registrar a NFC-e local.', 'error', 'wifi_off'); return; }
+D:\projeto Daggo 0.0.1\pdv.js:2280: try { localStorage.setItem(OPERATOR_KEY, entry.user); } catch { /* ignore */ }
+D:\projeto Daggo 0.0.1\pdv.js:2320: const updated = state.cacheAt ? formatDateTime(new Date(state.cacheAt).toISOString()) : 'ainda não sincronizado';
+D:\projeto Daggo 0.0.1\pdv.js:2327: <p><strong>Catálogo em cache:</strong> ${state.catalog.length} produto(s) · atualizado em ${escapeHtml(updated)}</p>
+D:\projeto Daggo 0.0.1\pdv.js:2378: localStorage.removeItem(SELLER_TOKEN_KEY);
+D:\projeto Daggo 0.0.1\pdv.js:2379: localStorage.removeItem(SELLER_SESSION_KEY);
+D:\projeto Daggo 0.0.1\pdv.js:2390: saveCache();
+D:\projeto Daggo 0.0.1\pdv.js:2405: localStorage.setItem(TOKEN_KEY, raw);
+D:\projeto Daggo 0.0.1\pdv.js:2406: localStorage.removeItem(SELLER_TOKEN_KEY);
+D:\projeto Daggo 0.0.1\pdv.js:2407: localStorage.removeItem(SELLER_SESSION_KEY);
+D:\projeto Daggo 0.0.1\pdv.js:2418: if (state.pendingSales.length && navigator.onLine !== false) syncPending(null, { auto: true });
+D:\projeto Daggo 0.0.1\pdv.js:2438: cache: 'no-store'
+D:\projeto Daggo 0.0.1\pdv.js:2449: localStorage.removeItem(TOKEN_KEY);
+D:\projeto Daggo 0.0.1\pdv.js:2450: localStorage.setItem(SELLER_TOKEN_KEY, code);
+D:\projeto Daggo 0.0.1\pdv.js:2460: saveCache();
+D:\projeto Daggo 0.0.1\pdv.js:2471: if (state.pendingSales.length && navigator.onLine !== false) syncPending(null, { auto: true });
+D:\projeto Daggo 0.0.1\pdv.js:2500: const res = await fetch(apiBase() + '/api/erp', { headers: { 'x-admin-token': raw }, cache: 'no-store' });
+D:\projeto Daggo 0.0.1\pdv.js:2542: try { localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ }
+D:\projeto Daggo 0.0.1\pdv.js:2569: const online = navigator.onLine !== false;
+D:\projeto Daggo 0.0.1\pdv.js:2588: const updated = state.cacheAt ? formatTime(new Date(state.cacheAt).toISOString()) : '—';
+D:\projeto Daggo 0.0.1\pdv.js:2794: try { if (state.seller) localStorage.setItem(SELLER_KEY, state.seller); else localStorage.removeItem(SELLER_KEY); } catch { /* ignore */ }
+D:\projeto Daggo 0.0.1\pdv.js:2949: window.addEventListener('online', () => {
+D:\projeto Daggo 0.0.1\pdv.js:2955: window.addEventListener('offline', () => {
+D:\projeto Daggo 0.0.1\pdv.js:2960: if (document.visibilityState === 'visible' && hasPdvAuth() && state.pendingSales.length && navigator.onLine !== false && !state.syncingPending) {
+D:\projeto Daggo 0.0.1\pdv.js:2976: state.closingOperator = localStorage.getItem(OPERATOR_KEY) || 'PDV';
+D:\projeto Daggo 0.0.1\pdv.js:2988: if (hasPdvAuth() && state.pendingSales.length && navigator.onLine !== false) syncPending(null, { auto: true });
+D:\projeto Daggo 0.0.1\pdv.js:2989: else if (hasPdvAuth() && state.pendingSales.length && navigator.onLine === false) renderChrome();
+D:\projeto Daggo 0.0.1\entregador.js:8: const CACHE_KEY = 'daggo:driverData';
+D:\projeto Daggo 0.0.1\entregador.js:41: fromCache: false,
+D:\projeto Daggo 0.0.1\entregador.js:42: serverOffline: !navigator.onLine,
+D:\projeto Daggo 0.0.1\entregador.js:236: // Cache local / sessão
+D:\projeto Daggo 0.0.1\entregador.js:238: function loadCache() {
+D:\projeto Daggo 0.0.1\entregador.js:240: const raw = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+D:\projeto Daggo 0.0.1\entregador.js:248: function saveCache() {
+D:\projeto Daggo 0.0.1\entregador.js:251: localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), data: state.data }));
+D:\projeto Daggo 0.0.1\entregador.js:285: saveCache();
+D:\projeto Daggo 0.0.1\entregador.js:290: localStorage.removeItem(TOKEN_KEY);
+D:\projeto Daggo 0.0.1\entregador.js:291: localStorage.removeItem(CACHE_KEY);
+D:\projeto Daggo 0.0.1\entregador.js:297: state.fromCache = false;
+D:\projeto Daggo 0.0.1\entregador.js:326: cache: 'no-store'
+D:\projeto Daggo 0.0.1\entregador.js:376: saveCache();
+D:\projeto Daggo 0.0.1\entregador.js:385: state.fromCache = false;
+D:\projeto Daggo 0.0.1\entregador.js:389: return state.serverOffline || !navigator.onLine;
+D:\projeto Daggo 0.0.1\entregador.js:523: localStorage.removeItem(CACHE_KEY);
+D:\projeto Daggo 0.0.1\entregador.js:524: localStorage.setItem(TOKEN_KEY, code);
+D:\projeto Daggo 0.0.1\entregador.js:528: state.fromCache = false;
+D:\projeto Daggo 0.0.1\entregador.js:550: try { stored = localStorage.getItem(TOKEN_KEY) || ''; } catch { stored = ''; }
+D:\projeto Daggo 0.0.1\entregador.js:574: const cached = loadCache();
+D:\projeto Daggo 0.0.1\entregador.js:575: if (cached && (err.offline || !navigator.onLine || err.status >= 500)) {
+D:\projeto Daggo 0.0.1\entregador.js:577: state.fromCache = true;
+D:\projeto Daggo 0.0.1\entregador.js:578: applyData(cached.data, { resetSelection: true });
+D:\projeto Daggo 0.0.1\entregador.js:647: if (err.offline || !navigator.onLine) markOffline();
+D:\projeto Daggo 0.0.1\entregador.js:1920: window.addEventListener('online', () => {
+D:\projeto Daggo 0.0.1\entregador.js:1924: window.addEventListener('offline', () => {
+
+================================================================================
+7. FILA DE SINCRONIZACAO E PROTECAO CONTRA DUPLICACAO
+================================================================================
+D:\projeto Daggo 0.0.1\pdv.js:9: const PENDING_KEY = 'daggo:pdvPending';
+D:\projeto Daggo 0.0.1\pdv.js:82: pendingSales: loadPending(),
+D:\projeto Daggo 0.0.1\pdv.js:90: syncingPending: false,
+D:\projeto Daggo 0.0.1\pdv.js:237: function loadPending() {
+D:\projeto Daggo 0.0.1\pdv.js:239: const raw = localStorage.getItem(PENDING_KEY);
+D:\projeto Daggo 0.0.1\pdv.js:245: function savePending() {
+D:\projeto Daggo 0.0.1\pdv.js:246: try { localStorage.setItem(PENDING_KEY, JSON.stringify(state.pendingSales)); } catch { /* ignore */ }
+D:\projeto Daggo 0.0.1\pdv.js:923: box.innerHTML = `<div class="empty"><span class="mi">sync</span><strong>Carregando catálogo...</strong><small>Sincronizando produtos, preços e estoque.</small></div>`;
+D:\projeto Daggo 0.0.1\pdv.js:942: : `<div class="empty"><span class="mi">inventory_2</span><strong>Nenhum produto no catálogo</strong><small>Cadastre produtos no ERP ou sincronize o catálogo nas configurações.</small></div>`;
+D:\projeto Daggo 0.0.1\pdv.js:1501: function queuePendingSale(payload, reason) {
+D:\projeto Daggo 0.0.1\pdv.js:1505: const pending = { localId, criadoEm: new Date().toISOString(), payload, total, reason: reason || '' };
+D:\projeto Daggo 0.0.1\pdv.js:1506: state.pendingSales.unshift(pending);
+D:\projeto Daggo 0.0.1\pdv.js:1507: savePending();
+D:\projeto Daggo 0.0.1\pdv.js:1524: criadoEm: pending.criadoEm,
+D:\projeto Daggo 0.0.1\pdv.js:1529: origem: 'pdv', status: 'concluida', pending: true, localId, pendingReason: reason || ''
+D:\projeto Daggo 0.0.1\pdv.js:1566: venda = queuePendingSale(payload, 'Sem conexão com o servidor');
+D:\projeto Daggo 0.0.1\pdv.js:1572: venda = queuePendingSale(payload, hasPdvAuth() ? 'Sem conexão com o servidor' : 'Acesso não configurado');
+D:\projeto Daggo 0.0.1\pdv.js:1584: const wasOffline = !!venda.pending;
+D:\projeto Daggo 0.0.1\pdv.js:1587: if (wasOffline) state.pendingSales = loadPending();
+D:\projeto Daggo 0.0.1\pdv.js:1596: const pending = !!venda.pending;
+D:\projeto Daggo 0.0.1\pdv.js:1608: <div class="success-check"><span class="mi">${pending ? 'cloud_off' : 'check_circle'}</span></div>
+D:\projeto Daggo 0.0.1\pdv.js:1609: <h2>${pending ? 'Venda salva offline' : 'Venda concluída!'}</h2>
+D:\projeto Daggo 0.0.1\pdv.js:1610: <p>${pending
+D:\projeto Daggo 0.0.1\pdv.js:1611: ? 'Sem conexão com o servidor: a venda ficou salva neste aparelho e será enviada ao sincronizar.'
+D:\projeto Daggo 0.0.1\pdv.js:1622: ${doc ? `<div><span>NFC-e</span><strong>nº ${escapeHtml(doc.number || '—')} · ${escapeHtml(doc.status || 'pendente')}</strong></div>` : ''}
+D:\projeto Daggo 0.0.1\pdv.js:1627: ${pending
+D:\projeto Daggo 0.0.1\pdv.js:1628: ? `<button class="btn-success ghost" type="button" data-success-action="sync"><span class="mi">cloud_upload</span> Sincronizar venda</button>`
+D:\projeto Daggo 0.0.1\pdv.js:1630: ? `<button class="btn-success ghost" type="button" disabled><span class="mi">receipt_long</span> NFC-e registrada (pendente SEFAZ)</button>`
+D:\projeto Daggo 0.0.1\pdv.js:1634: <span class="mi">${pending ? 'info' : 'verified'}</span>
+D:\projeto Daggo 0.0.1\pdv.js:1636: <strong>${pending ? 'Aguardando sincronização' : 'Estoque e caixa atualizados'}</strong>
+D:\projeto Daggo 0.0.1\pdv.js:1637: <small>${pending
+D:\projeto Daggo 0.0.1\pdv.js:1639: : 'O estoque dos produtos foi baixado no ERP. A NFC-e é registrada apenas localmente como pendente até a configuração do certificado e da SEFAZ.'}</small>
+D:\projeto Daggo 0.0.1\pdv.js:1674: ${venda.pending ? '<div class="receipt-sub">Venda offline — aguardando sincronização</div>' : ''}
+D:\projeto Daggo 0.0.1\pdv.js:1707: // Vendas do dia + vendas offline pendentes + NFC-e local
+D:\projeto Daggo 0.0.1\pdv.js:1734: map[d.saleId].push({ kind: d.kind || NFCE_KIND, number: d.number || '', status: d.status || 'pendente' });
+D:\projeto Daggo 0.0.1\pdv.js:1764: function renderPendingBox() {
+D:\projeto Daggo 0.0.1\pdv.js:1765: const box = $('pendingBox');
+D:\projeto Daggo 0.0.1\pdv.js:1767: const list = state.pendingSales || [];
+D:\projeto Daggo 0.0.1\pdv.js:1769: box.innerHTML = `<div class="section-label"><span class="mi">cloud_off</span> Vendas offline pendentes (${list.length})</div>` + list.map((p) => {
+D:\projeto Daggo 0.0.1\pdv.js:1773: return `<div class="pending-item">
+D:\projeto Daggo 0.0.1\pdv.js:1779: <button class="btn-line" type="button" data-sync-one="${escapeHtml(p.localId)}"><span class="mi">sync</span>Sincronizar</button>
+D:\projeto Daggo 0.0.1\pdv.js:1830: ${doc ? `<span class="badge amber">NFC-e ${escapeHtml(doc.number || '')} · ${escapeHtml(doc.status || 'pendente')}</span>` : ''}
+D:\projeto Daggo 0.0.1\pdv.js:1844: renderPendingBox();
+D:\projeto Daggo 0.0.1\pdv.js:1894: list.innerHTML = `<div class="empty"><span class="mi">wifi_off</span><strong>Não foi possível carregar as vendas</strong><small>${escapeHtml(err?.message || 'Verifique a conexão com o servidor.')} As vendas offline pendentes continuam salvas neste aparelho.</small><button class="btn-line" type="button" data-reload-sales="1" style="margin-top:8px"><span class="mi">refresh</span>Tentar novamente</button></div>`;
+D:\projeto Daggo 0.0.1\pdv.js:1898: function goToSales(focusPending) {
+D:\projeto Daggo 0.0.1\pdv.js:1902: if (!focusPending) return;
+D:\projeto Daggo 0.0.1\pdv.js:1903: if (!state.pendingSales.length) {
+D:\projeto Daggo 0.0.1\pdv.js:1904: toast('Nenhuma venda offline pendente.', 'info', 'cloud_done');
+D:\projeto Daggo 0.0.1\pdv.js:1908: const box = $('pendingBox');
+D:\projeto Daggo 0.0.1\pdv.js:1914: async function syncPending(onlyLocalId, opts = {}) {
+D:\projeto Daggo 0.0.1\pdv.js:1915: if (state.syncingPending) return;
+D:\projeto Daggo 0.0.1\pdv.js:1916: let list = state.pendingSales.slice();
+D:\projeto Daggo 0.0.1\pdv.js:1919: if (!opts.auto) toast('Nenhuma venda pendente para sincronizar.', 'info', 'cloud_done');
+D:\projeto Daggo 0.0.1\pdv.js:1923: if (!opts.auto) { toast('Entre com seu código de vendedor para sincronizar as vendas.', 'error', 'key'); showLogin(); }
+D:\projeto Daggo 0.0.1\pdv.js:1930: state.syncingPending = true;
+D:\projeto Daggo 0.0.1\pdv.js:1940: state.pendingSales = state.pendingSales.filter((x) => x.localId !== p.localId);
+D:\projeto Daggo 0.0.1\pdv.js:1941: savePending();
+D:\projeto Daggo 0.0.1\pdv.js:1947: if (err.status === 400) { p.error = err.message || 'Venda rejeitada pelo servidor.'; savePending(); lastErr = 'Venda não aceita: ' + p.error; continue; }
+D:\projeto Daggo 0.0.1\pdv.js:1952: state.syncingPending = false;
+D:\projeto Daggo 0.0.1\pdv.js:1954: if (state.screen === 'sales') renderPendingBox();
+D:\projeto Daggo 0.0.1\pdv.js:1956: toast(`${ok} venda${ok === 1 ? '' : 's'} sincronizada${ok === 1 ? '' : 's'} com sucesso!`, 'success', 'cloud_done');
+D:\projeto Daggo 0.0.1\pdv.js:1957: if (state.lastSale && state.lastSale.pending && state.lastSale.localId && synced[state.lastSale.localId]) {
+D:\projeto Daggo 0.0.1\pdv.js:1965: toast(lastErr || 'Não foi possível sincronizar agora. Tente novamente.', 'error', 'sync_problem');
+D:\projeto Daggo 0.0.1\pdv.js:1974: arr.push({ kind: NFCE_KIND, number: doc.number || '', status: doc.status || 'pendente' });
+D:\projeto Daggo 0.0.1\pdv.js:1978: state.lastSale._nfce = { number: doc.number || '', status: doc.status || 'pendente', kind: NFCE_KIND };
+D:\projeto Daggo 0.0.1\pdv.js:1986: if (venda.pending) { toast('Sincronize a venda antes de emitir a NFC-e.', 'error', 'sync_problem'); return; }
+D:\projeto Daggo 0.0.1\pdv.js:1995: toast(`NFC-e ${existing.number || ''} já registrada (${existing.status || 'pendente'}).`, 'info', 'receipt_long');
+D:\projeto Daggo 0.0.1\pdv.js:2005: total: round2(venda.total), status: 'pendente',
+D:\projeto Daggo 0.0.1\pdv.js:2006: note: 'Registro local do PDV — envio à SEFAZ pendente de certificado digital e configuração fiscal.'
+D:\projeto Daggo 0.0.1\pdv.js:2011: toast(`NFC-e ${nextNumber} registrada localmente (pendente de envio à SEFAZ).`, 'success', 'receipt_long');
+D:\projeto Daggo 0.0.1\pdv.js:2320: const updated = state.cacheAt ? formatDateTime(new Date(state.cacheAt).toISOString()) : 'ainda não sincronizado';
+D:\projeto Daggo 0.0.1\pdv.js:2329: <p><strong>Vendas offline pendentes:</strong> ${state.pendingSales.length}</p>
+D:\projeto Daggo 0.0.1\pdv.js:2413: toast(offlineOk ? 'Sem conexão para validar agora. Acesso salvo para quando conectar.' : 'Acesso administrativo ativo. Sincronizando catálogo e ERP...', offlineOk ? 'info' : 'success', offlineOk ? 'wifi_off' : 'key');
+D:\projeto Daggo 0.0.1\pdv.js:2418: if (state.pendingSales.length && navigator.onLine !== false) syncPending(null, { auto: true });
+D:\projeto Daggo 0.0.1\pdv.js:2471: if (state.pendingSales.length && navigator.onLine !== false) syncPending(null, { auto: true });
+D:\projeto Daggo 0.0.1\pdv.js:2585: if ($('pendingCount')) $('pendingCount').textContent = String(state.pendingSales.length);
+D:\projeto Daggo 0.0.1\pdv.js:2591: <span>${escapeHtml(accessLabel())} · ${statusTxt} · ${state.pendingSales.length} venda(s) pendente(s)</span>
+D:\projeto Daggo 0.0.1\pdv.js:2650: if (dest === 'pending') { state.salesDate = todaySP(); goToSales(true); return; }
+D:\projeto Daggo 0.0.1\pdv.js:2651: if (dest === 'sync') { refreshData().then((ok) => { toast(ok ? 'Catálogo e ERP sincronizados.' : 'Não foi possível sincronizar o catálogo agora.', ok ? 'success' : 'error', 'sync'); if (state.screen === 'home') renderHome(); else if (state.screen === 'category') renderCategory(); }).catch(() => {}); return; }
+D:\projeto Daggo 0.0.1\pdv.js:2704: else if (act === 'sync' && state.lastSale?.localId) syncPending(state.lastSale.localId);
+D:\projeto Daggo 0.0.1\pdv.js:2723: if (syncOne) { syncPending(syncOne.getAttribute('data-sync-one')); return; }
+D:\projeto Daggo 0.0.1\pdv.js:2728: const item = state.pendingSales.find((p) => p.localId === id);
+D:\projeto Daggo 0.0.1\pdv.js:2732: state.pendingSales = state.pendingSales.filter((p) => p.localId !== id);
+D:\projeto Daggo 0.0.1\pdv.js:2733: savePending();
+D:\projeto Daggo 0.0.1\pdv.js:2735: renderPendingBox();
+D:\projeto Daggo 0.0.1\pdv.js:2945: on('btnSyncPending', () => syncPending(null));
+D:\projeto Daggo 0.0.1\pdv.js:2952: if (ok && hasPdvAuth() && state.pendingSales.length) syncPending(null, { auto: true });
+D:\projeto Daggo 0.0.1\pdv.js:2957: toast('Sem conexão. As vendas ficarão salvas neste aparelho até sincronizar.', 'info', 'wifi_off');
+D:\projeto Daggo 0.0.1\pdv.js:2960: if (document.visibilityState === 'visible' && hasPdvAuth() && state.pendingSales.length && navigator.onLine !== false && !state.syncingPending) {
+D:\projeto Daggo 0.0.1\pdv.js:2961: syncPending(null, { auto: true });
+D:\projeto Daggo 0.0.1\pdv.js:2988: if (hasPdvAuth() && state.pendingSales.length && navigator.onLine !== false) syncPending(null, { auto: true });
+D:\projeto Daggo 0.0.1\pdv.js:2989: else if (hasPdvAuth() && state.pendingSales.length && navigator.onLine === false) renderChrome();
+D:\projeto Daggo 0.0.1\entregador.js:878: <strong>Nenhuma entrega pendente</strong>
+D:\projeto Daggo 0.0.1\entregador.js:1043: const pending = stops.filter((s) => s.status === 'preparando').length;
+D:\projeto Daggo 0.0.1\entregador.js:1044: actions.push(`<button type="button" class="btn primary" data-action="plan-start"${busy ? ' disabled' : ''}><span class="mi${busy && state.busyId === '__batch' ? ' spin' : ''}">${busy && state.busyId === '__batch' ? 'progress_activity' : 'local_shipping'}</span>Iniciar rota${pending > 1 ? ` (${pending})` : ''}</button>`);
+D:\projeto Daggo 0.0.1\entregador.js:1187: const pending = activeDeliveries().length;
+D:\projeto Daggo 0.0.1\entregador.js:1188: const badge = $('navPending');
+D:\projeto Daggo 0.0.1\entregador.js:1189: badge.hidden = pending <= 0;
+D:\projeto Daggo 0.0.1\entregador.js:1190: badge.textContent = pending > 9 ? '9+' : String(pending);
+D:\projeto Daggo 0.0.1\entregador.js:1509: <small>Se a NFC-e já foi emitida, ela aparece aqui assim que o ERP sincronizar. Apresente este comprovante ao cliente.</small>
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:40: return { id: `pay_mock_${Date.now()}`, status: 'PENDING', invoiceUrl: 'https://sandbox.asaas.com/i/mock', bankSlipUrl: 'https://sandbox.asaas.com/b/mock', nossoNumero: '999999' };
+D:\projeto Daggo 0.0.1\backend\server.mjs:217: let geocodeQueue = Promise.resolve();
+D:\projeto Daggo 0.0.1\backend\server.mjs:249: const run = geocodeQueue.then(async () => {
+D:\projeto Daggo 0.0.1\backend\server.mjs:279: geocodeQueue = run.catch(() => {});
+D:\projeto Daggo 0.0.1\backend\server.mjs:535: documentosFiscais: { total: docs.length, pendentes: docs.filter((d) => d.status === 'pendente').length },
+D:\projeto Daggo 0.0.1\backend\server.mjs:598: return reply('Toque em um produto para adicionar ao pedido, abra o carrinho para informar cliente/desconto/frete e toque em <strong>Cobrar</strong>. Escolha a forma de pagamento e confirme. Sem internet, a venda fica salva e sincroniza sozinha quando a conexão volta.', {
+D:\projeto Daggo 0.0.1\backend\server.mjs:660: return reply(`Há <strong>${d.total} documento(s) fiscal(is)</strong> registrado(s) localmente, com <strong>${d.pendentes}</strong> pendente(s) de envio à SEFAZ (o envio depende de certificado digital configurado).`, {
+D:\projeto Daggo 0.0.1\backend\server.mjs:1013: let driverMutationQueue = Promise.resolve();
+D:\projeto Daggo 0.0.1\backend\server.mjs:1014: const queueDriverMutation = (task) => {
+D:\projeto Daggo 0.0.1\backend\server.mjs:1015: const run = driverMutationQueue.then(task);
+D:\projeto Daggo 0.0.1\backend\server.mjs:1016: driverMutationQueue = run.catch(() => {});
+D:\projeto Daggo 0.0.1\backend\server.mjs:1020: const updateDriverDeliveryStatus = (id, action) => queueDriverMutation(async () => {
+D:\projeto Daggo 0.0.1\backend\server.mjs:1650: // Marca como pago e dispara os avisos (idempotente: não repete WhatsApp/e-mail).
+D:\projeto Daggo 0.0.1\backend\store.mjs:8: // Os dados ficam sempre em backend/data, independente da pasta de onde o servidor foi iniciado.
+D:\projeto Daggo 0.0.1\backend\store.mjs:508: status: ['efetivada','pendente'].includes(t?.status) ? t.status : 'efetivada',
+D:\projeto Daggo 0.0.1\backend\store.mjs:721: efiConfig: { enabled:false, clientId:'', clientSecret:'', pixKey:'', sandbox:true },
+D:\projeto Daggo 0.0.1\backend\store.mjs:811: receivables: clean(d.receivables, (r,i)=>({ id:erpStr(r?.id,80)||('rec-'+(i+1)), dueDate:erpStr(r?.dueDate||r?.vencimento,10), customer:erpStr(r?.customer||r?.cliente,120), description:erpStr(r?.description||r?.descricao,200), amount:erpNum(r?.amount||r?.valor), status:erpStr(r?.status||'pendente',20), paidAt:erpStr(r?.paidAt||'',10), method:erpStr(r?.method,40) })),
+D:\projeto Daggo 0.0.1\backend\store.mjs:812: payables: clean(d.payables, (p,i)=>({ id:erpStr(p?.id,80)||('pay-'+(i+1)), dueDate:erpStr(p?.dueDate||p?.vencimento,10), supplier:erpStr(p?.supplier||p?.fornecedor,120), description:erpStr(p?.description||p?.descricao,200), amount:erpNum(p?.amount||p?.valor), status:erpStr(p?.status||'pendente',20), paidAt:erpStr(p?.paidAt||'',10) })),
+D:\projeto Daggo 0.0.1\backend\store.mjs:814: cardReconciliations: clean(d.cardReconciliations, (c2,i)=>({ id:erpStr(c2?.id,80)||('cardrec-'+(i+1)), date:erpStr(c2?.date||c2?.data,10), card:erpStr(c2?.card||'',80), gross:erpNum(c2?.gross), fees:erpNum(c2?.fees), net:erpNum(c2?.net), status:erpStr(c2?.status||'pendente',20) })),
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:78: status: 'PENDING',
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:271: const pending = await api('GET', `/api/orders/${order.id}?email=cliente@teste.com`);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:272: assert.equal(pending.status, 200);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:273: assert.equal(pending.data.order.status, 'aguardando');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:274: assert.equal(pending.data.order.cliente.cpfCnpj, '123.***.***-09');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:344: step('webhook duplicado é idempotente (não repete mensagens)');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:357: const stillPending = await api('GET', `/api/orders/${order2.id}?email=cliente@teste.com`);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:358: assert.equal(stillPending.status, 200);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:359: assert.equal(stillPending.data.order.status, 'aguardando');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:399: const pixPending = await api('GET', `/api/orders/${pixOrder.id}?email=cliente@teste.com`);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:400: assert.equal(pixPending.status, 200);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:401: assert.equal(pixPending.data.order.status, 'aguardando');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:402: assert.equal(pixPending.data.order.pagamento, 'PIX');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:403: assert.equal(pixPending.data.order.pix.payload, pixOrder.pix.payload);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:541: // 14. Painel admin: cadastro sincronizado, compradores viram clientes e lista protegida com dados completos
+
+================================================================================
+8. CHAMADAS DE API NO PDV E ENTREGADOR
+================================================================================
+D:\projeto Daggo 0.0.1\pdv.js:176: if (window.location.protocol === 'file:') return 'http://localhost:3000';
+D:\projeto Daggo 0.0.1\pdv.js:193: const res = await fetch(apiBase() + path, { ...options, headers });
+D:\projeto Daggo 0.0.1\pdv.js:511: api('/api/catalog'),
+D:\projeto Daggo 0.0.1\pdv.js:512: state.token ? api('/api/erp') : (sellerMode ? api('/api/seller/data') : Promise.resolve(null))
+D:\projeto Daggo 0.0.1\pdv.js:1185: const data = await api('/api/customers');
+D:\projeto Daggo 0.0.1\pdv.js:1243: res = await fetch(apiBase() + '/api/customers', {
+D:\projeto Daggo 0.0.1\pdv.js:1549: const data = await api('/api/sales', { method: 'POST', body: JSON.stringify(payload) });
+D:\projeto Daggo 0.0.1\pdv.js:1865: api(`/api/sales?date=${encodeURIComponent(date)}`),
+D:\projeto Daggo 0.0.1\pdv.js:1866: hasAdminAuth() ? api('/api/erp').catch(() => null) : Promise.resolve(null)
+D:\projeto Daggo 0.0.1\pdv.js:1938: const data = await api('/api/sales', { method: 'POST', body: JSON.stringify(p.payload) });
+D:\projeto Daggo 0.0.1\pdv.js:1990: const erp = await api('/api/erp');
+D:\projeto Daggo 0.0.1\pdv.js:2009: await api('/api/erp', { method: 'POST', body: JSON.stringify(erp) });
+D:\projeto Daggo 0.0.1\pdv.js:2078: api(`/api/sales?date=${encodeURIComponent(date)}`),
+D:\projeto Daggo 0.0.1\pdv.js:2079: api('/api/erp')
+D:\projeto Daggo 0.0.1\pdv.js:2256: const erp = await api('/api/erp');
+D:\projeto Daggo 0.0.1\pdv.js:2279: await api('/api/erp', { method: 'POST', body: JSON.stringify(erp) });
+D:\projeto Daggo 0.0.1\pdv.js:2436: const res = await fetch(apiBase() + '/api/seller/data', {
+D:\projeto Daggo 0.0.1\pdv.js:2500: const res = await fetch(apiBase() + '/api/erp', { headers: { 'x-admin-token': raw }, cache: 'no-store' });
+D:\projeto Daggo 0.0.1\pdv.js:2526: const res = await fetch(apiBase() + '/api/erp', { headers: { 'x-admin-token': raw } });
+D:\projeto Daggo 0.0.1\entregador.js:321: res = await fetch(path, {
+D:\projeto Daggo 0.0.1\entregador.js:358: return driverRequest('/api/driver/data', { token, timeout: 20000 });
+D:\projeto Daggo 0.0.1\entregador.js:362: return driverRequest(`/api/driver/deliveries/${encodeURIComponent(id)}/status`, {
+D:\projeto Daggo 0.0.1\entregador.js:1284: const data = await driverRequest(`/api/driver/route?deliveryId=${encodeURIComponent(id)}`, { timeout: 60000 });
+D:\projeto Daggo 0.0.1\entregador.js:1582: const data = await driverRequest('/api/driver/route/optimize', {
+
+================================================================================
+9. ROTAS DE API NO BACKEND
+================================================================================
+D:\projeto Daggo 0.0.1\backend\asaas.mjs:13: const asaasFetch = async (method, route, body) => {
+D:\projeto Daggo 0.0.1\backend\asaas.mjs:18: method,
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:24: const url = new URL(req.url, 'http://x');
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:25: if (url.pathname === '/__calls') return json(res, 200, calls);
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:26: if (url.pathname === '/__reset') { calls.asaas = []; calls.zapi = []; calls.resend = []; return json(res, 200, { ok: true }); }
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:28: if (req.method === 'POST') body = await readBody(req);
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:36: calls.asaas.push({ method: req.method, path: url.pathname, body });
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:37: if (req.method === 'GET' && url.pathname === '/api/v3/customers') return { data: [] };
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:38: if (req.method === 'POST' && url.pathname === '/api/v3/customers') return { id: 'cus_mock_1', ...body };
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:39: if (req.method === 'POST' && url.pathname === '/api/v3/payments') {
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:42: if (req.method === 'GET' && url.pathname.startsWith('/api/v3/payments/') && url.pathname.endsWith('/pixQrCode')) {
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:49: if (req.method === 'GET' && url.pathname.startsWith('/api/v3/payments/') && url.pathname.endsWith('/identificationField')) {
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:52: return { httpStatus: 404, body: { errors: [{ description: `mock Asaas sem rota: ${req.method} ${url.pathname}` }] } };
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:56: calls.zapi.push({ path: url.pathname, body });
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:57: if (req.method === 'POST' && url.pathname === '/v1/channels/CH_MOCK/messages') return { messageId: `msg_mock_${calls.zapi.length}` };
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:62: calls.resend.push({ path: url.pathname, body });
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:63: if (req.method === 'POST' && url.pathname === '/emails') return { id: 'email_mock_1' };
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:72: ASAAS_BASE_URL: 'http://127.0.0.1:4010/api/v3',
+D:\projeto Daggo 0.0.1\backend\server.mjs:80: 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+D:\projeto Daggo 0.0.1\backend\server.mjs:153: method: 'POST',
+D:\projeto Daggo 0.0.1\backend\server.mjs:179: method: 'POST',
+D:\projeto Daggo 0.0.1\backend\server.mjs:681: method: 'POST',
+D:\projeto Daggo 0.0.1\backend\server.mjs:1073: const id = url.pathname.split('/').filter(Boolean)[0] || '';
+D:\projeto Daggo 0.0.1\backend\server.mjs:1077: const id = /^\/watch\/?$/.test(url.pathname)
+D:\projeto Daggo 0.0.1\backend\server.mjs:1079: : (url.pathname.match(/^\/(?:shorts|embed|live|v)\/([^/?#]+)/)?.[1] || '');
+D:\projeto Daggo 0.0.1\backend\server.mjs:1083: return Boolean(url.pathname.match(/(?:^|\/)(?:video\/)?(\d{6,})/));
+D:\projeto Daggo 0.0.1\backend\server.mjs:1085: return /\.(mp4|webm|ogg|ogv|mov)$/i.test(url.pathname);
+D:\projeto Daggo 0.0.1\backend\server.mjs:1754: const PAYMENT_METHODS = new Set([
+D:\projeto Daggo 0.0.1\backend\server.mjs:1758: const CASH_METHODS = new Set(['dinheiro']);
+D:\projeto Daggo 0.0.1\backend\server.mjs:1763: .map((p) => ({ metodo: PAYMENT_METHODS.has(String(p?.metodo || '')) ? String(p.metodo) : (String(p?.metodo || '').trim() || 'outro'), valor: Math.round((Number(p?.valor) || 0) * 100) / 100 }))
+D:\projeto Daggo 0.0.1\backend\server.mjs:1930: const metodo = PAYMENT_METHODS.has(String(raw?.metodo || '')) ? String(raw.metodo) : 'outro';
+D:\projeto Daggo 0.0.1\backend\server.mjs:1934: const recebido = CASH_METHODS.has(metodo) ? Math.max(valor, normalizeMoney(raw?.valorRecebido)) : valor;
+D:\projeto Daggo 0.0.1\backend\server.mjs:1935: const trocoParcial = CASH_METHODS.has(metodo) ? Math.max(0, Math.round((recebido - valor) * 100) / 100) : 0;
+D:\projeto Daggo 0.0.1\backend\server.mjs:1953: const pagamento = PAYMENT_METHODS.has(String(body?.pagamento || '')) ? String(body.pagamento) : 'dinheiro';
+D:\projeto Daggo 0.0.1\backend\server.mjs:1954: const valorRecebido = CASH_METHODS.has(pagamento) ? normalizeMoney(body?.valorRecebido) : total;
+D:\projeto Daggo 0.0.1\backend\server.mjs:1955: if (CASH_METHODS.has(pagamento) && valorRecebido < total) {
+D:\projeto Daggo 0.0.1\backend\server.mjs:1958: troco = CASH_METHODS.has(pagamento) ? Math.max(0, Math.round((valorRecebido - total) * 100) / 100) : 0;
+D:\projeto Daggo 0.0.1\backend\server.mjs:1972: const temDinheiro = pagamentos.some((p) => CASH_METHODS.has(p.metodo));
+D:\projeto Daggo 0.0.1\backend\server.mjs:1974: ? pagamentos.reduce((sum, p) => sum + (CASH_METHODS.has(p.metodo) ? p.valorRecebido : p.valor), 0)
+D:\projeto Daggo 0.0.1\backend\server.mjs:2121: const serveStatic = async (res, pathname) => {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2123: try { rel = decodeURIComponent(pathname); } catch { return false; }
+D:\projeto Daggo 0.0.1\backend\server.mjs:2132: if (res.req?.method === 'HEAD') res.end();
+D:\projeto Daggo 0.0.1\backend\server.mjs:2141: const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2142: const path = url.pathname.replace(/\/+$/, '') || '/';
+D:\projeto Daggo 0.0.1\backend\server.mjs:2144: if (req.method === 'OPTIONS') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2147: 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+D:\projeto Daggo 0.0.1\backend\server.mjs:2156: if ((req.method === 'GET' || req.method === 'HEAD') && path.startsWith('/api/')) {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2157: // Rotas de API são tratadas abaixo; qualquer /api/* desconhecida cai no 404 do final.
+D:\projeto Daggo 0.0.1\backend\server.mjs:2158: } else if (req.method === 'GET' || req.method === 'HEAD') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2159: const served = await serveStatic(res, url.pathname);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2163: if (req.method === 'GET' && path === '/api/health') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2180: if (req.method === 'GET' && path === '/api/videos') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2186: if (req.method === 'POST' && path === '/api/videos') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2194: if (req.method === 'GET' && path === '/api/photos') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2200: if (req.method === 'POST' && path === '/api/photos') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2208: if (req.method === 'POST' && path === '/api/customers') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2215: if (req.method === 'GET' && path === '/api/customers') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2222: if (req.method === 'POST' && path === '/api/customers/upsert') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2229: if (req.method === 'GET' && path === '/api/catalog') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2234: if (req.method === 'GET' && path === '/api/products') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2240: if (req.method === 'POST' && path === '/api/products') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2247: if (req.method === 'POST' && path === '/api/products/upsert') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2254: if (req.method === 'GET' && path === '/api/dashboard') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2260: if (req.method === 'GET' && path === '/api/finance') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2266: if (req.method === 'POST' && path === '/api/finance') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2274: if (req.method === 'GET' && path === '/api/results') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2326: if (req.method === 'POST' && path === '/api/assistant/chat') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2333: if (req.method === 'GET' && path === '/api/seller/data') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2341: if (req.method === 'GET' && path === '/api/driver/data') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2347: if (req.method === 'GET' && path === '/api/driver/route') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2354: if (req.method === 'POST' && path === '/api/driver/route/optimize') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2363: if (req.method === 'POST' && driverStatusMatch) {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2371: if (req.method === 'GET' && path === '/api/erp/route') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2384: if (req.method === 'GET' && path === '/api/erp') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2390: if (req.method === 'POST' && path === '/api/erp') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2398: if (req.method === 'GET' && path === '/api/finance/summary') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2460: if (req.method === 'GET' && path === '/api/finance/export.csv') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2476: if (req.method === 'GET' && path === '/api/finance/backup.json') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2489: if (req.method === 'POST' && path === '/api/sales') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2498: if (req.method === 'GET' && path === '/api/sales') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2506: if (req.method === 'GET' && saleMatch) {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2513: if (req.method === 'POST' && path === '/api/checkout') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2521: if (req.method === 'GET' && orderMatch) {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2527: if (req.method === 'POST' && path === '/api/webhook/asaas') {
+D:\projeto Daggo 0.0.1\backend\store.mjs:25: method: 'POST',
+D:\projeto Daggo 0.0.1\backend\store.mjs:653: paymentMethods: [
+D:\projeto Daggo 0.0.1\backend\store.mjs:746: 'marketplaces','paymentMethods','paymentTerms','cardOperators','commissionGroups','bankAccounts',
+D:\projeto Daggo 0.0.1\backend\store.mjs:811: receivables: clean(d.receivables, (r,i)=>({ id:erpStr(r?.id,80)||('rec-'+(i+1)), dueDate:erpStr(r?.dueDate||r?.vencimento,10), customer:erpStr(r?.customer||r?.cliente,120), description:erpStr(r?.description||r?.descricao,200), amount:erpNum(r?.amount||r?.valor), status:erpStr(r?.status||'pendente',20), paidAt:erpStr(r?.paidAt||'',10), method:erpStr(r?.method,40) })),
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:53: const url = new URL(req.url, 'http://x');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:54: const body = req.method === 'POST' ? await readBody(req) : null;
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:57: if (req.method === 'POST' && url.pathname === '/__mark-paid') {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:64: calls.asaas.push({ method: req.method, path: url.pathname, body, token: req.headers.access_token });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:67: if (req.method === 'GET' && url.pathname === '/api/v3/customers') {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:70: if (req.method === 'POST' && url.pathname === '/api/v3/customers') {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:73: if (req.method === 'POST' && url.pathname === '/api/v3/payments') {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:88: const pixMatch = url.pathname.match(/^\/api\/v3\/payments\/([^/]+)\/pixQrCode$/);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:89: if (req.method === 'GET' && pixMatch) {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:96: const fieldMatch = url.pathname.match(/^\/api\/v3\/payments\/([^/]+)\/identificationField$/);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:97: if (req.method === 'GET' && fieldMatch) {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:104: const paymentMatch = url.pathname.match(/^\/api\/v3\/payments\/([^/]+)$/);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:105: if (req.method === 'GET' && paymentMatch) {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:110: return { httpStatus: 404, body: { errors: [{ description: `Rota mock Asaas não implementada: ${req.method} ${url.pathname}` }] } };
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:114: const url = new URL(req.url, 'http://x');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:116: calls.zapi.push({ path: url.pathname, auth: req.headers.authorization, body });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:120: if (req.method === 'POST' && url.pathname === '/v1/channels/CH_TEST/messages') {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:127: const url = new URL(req.url, 'http://x');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:129: calls.resend.push({ path: url.pathname, auth: req.headers.authorization, body });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:130: if (req.method === 'POST' && url.pathname === '/emails') return { id: 'email_test_1' };
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:140: ASAAS_BASE_URL: `http://127.0.0.1:${asaas.port}/api/v3`,
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:165: const api = async (method, route, body, headers = {}) => {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:167: method,
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:178: const response = await fetch(`${base}/api/health`);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:206: const health = await api('GET', '/api/health');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:227: const semCpf = await api('POST', '/api/checkout', { cliente: { ...clienteBase, cpfCnpj: '123' }, items: { 'DG-202': 12 } });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:230: const caixaAberta = await api('POST', '/api/checkout', { cliente: clienteBase, items: { 'DG-202': 10 } });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:233: const vazio = await api('POST', '/api/checkout', { cliente: clienteBase, items: {} });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:236: const pagamentoInvalido = await api('POST', '/api/checkout', { cliente: clienteBase, items: { 'DG-202': 12 }, pagamento: 'CARTAO' });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:243: const checkout = await api('POST', '/api/checkout', {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:260: const customerCall = calls.asaas.find((c) => c.path === '/api/v3/customers' && c.method === 'POST');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:263: const paymentCall = calls.asaas.find((c) => c.path === '/api/v3/payments');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:271: const pending = await api('GET', `/api/orders/${order.id}?email=cliente@teste.com`);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:275: const wrongEmail = await api('GET', `/api/orders/${order.id}?email=outro@teste.com`);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:277: const missing = await api('GET', '/api/orders/DG-000?email=cliente@teste.com');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:279: step('GET /api/orders/:id (usado para aguardar o pagamento)');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:282: const semToken = await api('POST', '/api/webhook/asaas', { event: 'PAYMENT_RECEIVED', payment: { id: 'pay_test_456', externalReference: order.id } });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:284: const tokenErrado = await api('POST', '/api/webhook/asaas', { event: 'PAYMENT_RECEIVED', payment: { id: 'pay_test_456', externalReference: order.id } }, { 'asaas-access-token': 'errado' });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:289: const webhook = await api('POST', '/api/webhook/asaas', {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:325: const paid = await api('GET', `/api/orders/${order.id}?email=cliente@teste.com`);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:336: const duplicate = await api('POST', '/api/webhook/asaas', {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:347: const ignored = await api('POST', '/api/webhook/asaas', { event: 'PAYMENT_CREATED', payment: { id: 'pay_test_456', externalReference: order.id } }, { 'asaas-access-token': 'webhook-secret' });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:353: const checkout2 = await api('POST', '/api/checkout', { cliente: clienteBase, items: { 'DG-202': 12 } });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:357: const stillPending = await api('GET', `/api/orders/${order2.id}?email=cliente@teste.com`);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:362: method: 'POST',
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:367: const synced = await api('GET', `/api/orders/${order2.id}?email=cliente@teste.com`);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:378: const syncedAgain = await api('GET', `/api/orders/${order2.id}?email=cliente@teste.com`);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:384: const checkoutPix = await api('POST', '/api/checkout', {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:395: const pixPaymentCall = calls.asaas.filter((c) => c.method === 'POST' && c.path === '/api/v3/payments').at(-1);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:397: assert.ok(calls.asaas.some((c) => c.method === 'GET' && c.path === `/api/v3/payments/${pixOrder.boleto.paymentId}/pixQrCode`), 'deve buscar o QR Code PIX no Asaas');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:398: assert.ok(!calls.asaas.some((c) => c.method === 'GET' && c.path === `/api/v3/payments/${pixOrder.boleto.paymentId}/identificationField`), 'PIX não deve buscar linha digitável de boleto');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:399: const pixPending = await api('GET', `/api/orders/${pixOrder.id}?email=cliente@teste.com`);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:406: method: 'POST',
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:411: const pixPaid = await api('GET', `/api/orders/${pixOrder.id}?email=cliente@teste.com`);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:419: const videosEmpty = await api('GET', '/api/videos');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:422: const videoSemSenha = await api('POST', '/api/videos', { videos: ['https://youtu.be/dQw4w9WgXcQ'] });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:424: const videoSenhaErrada = await api('POST', '/api/videos', { videos: ['https://youtu.be/dQw4w9WgXcQ'] }, { 'x-admin-token': 'errada' });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:428: const videoInvalido = await api('POST', '/api/videos', { videos: [invalid] }, adminVideos);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:431: const videoTituloLongo = await api('POST', '/api/videos', {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:436: const videoDescricaoLonga = await api('POST', '/api/videos', {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:453: const videosSalvos = await api('POST', '/api/videos', { videos: [...videoLista, videoLista[0], 'https://youtu.be/abcDEF12345'] }, adminVideos);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:462: const videosLidos = await api('GET', '/api/videos');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:466: const videosReenviados = await api('POST', '/api/videos', {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:477: const videosFinais = await api('POST', '/api/videos', { videos: videosEsperadosBase }, adminVideos);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:484: const photosEmpty = await api('GET', '/api/photos');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:487: assert.equal((await api('POST', '/api/photos', { photos: [{ url: 'https://exemplo.com/foto.jpg' }] })).status, 401);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:488: assert.equal((await api('POST', '/api/photos', { photos: [{ url: 'https://exemplo.com/foto.jpg' }] }, { 'x-admin-token': 'errada' })).status, 401);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:492: const photoInvalida = await api('POST', '/api/photos', { photos: [{ url: invalid }] }, adminToken);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:495: const tituloFotoLongo = await api('POST', '/api/photos', { photos: [{ url: tinyPng, titulo: 'x'.repeat(121) }] }, adminToken);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:498: const descricaoFotoLonga = await api('POST', '/api/photos', { photos: [{ url: tinyPng, descricao: 'x'.repeat(301) }] }, adminToken);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:501: const fotosDemais = await api('POST', '/api/photos', {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:514: const photosSaved = await api('POST', '/api/photos', { photos: photosToSave }, adminToken);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:536: const photosRead = await api('GET', '/api/photos');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:542: const clienteAdminSemSenha = await api('GET', '/api/customers');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:544: const clienteAdminSenhaErrada = await api('GET', '/api/customers', undefined, { 'x-admin-token': 'errada' });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:547: const compradorCompletaCadastro = await api('POST', '/api/customers', { cliente: clienteBase });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:551: assert.equal((await api('POST', '/api/customers', { cliente: clienteBase })).status, 409, 'cadastro já existente não pode duplicar');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:552: const cadastroInvalido = await api('POST', '/api/customers', { nome: 'Maria', email: 'invalido', cpfCnpj: '123' });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:562: const cadastroMaria = await api('POST', '/api/customers', clienteMaria);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:566: assert.equal((await api('POST', '/api/customers', clienteMaria)).status, 409);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:567: const clientesAdmin = await api('GET', '/api/customers', undefined, adminToken);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:604: console.error('--- chamadas Asaas ---\n' + JSON.stringify(calls.asaas.map((c) => ({ method: c.method, path: c.path })), null, 2));
+D:\projeto Daggo 0.0.1\backend\test-sandbox-checkout.mjs:5: const health = await fetch(`${base}/api/health`).then((r) => r.json());
+D:\projeto Daggo 0.0.1\backend\test-sandbox-checkout.mjs:20: const response = await fetch(`${base}/api/checkout`, {
+D:\projeto Daggo 0.0.1\backend\test-sandbox-checkout.mjs:21: method: 'POST',
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:18: const health = await get('/api/health');
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:62: const unknown = await get('/api/nao-existe');
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:65: const unknownOrder = await get('/api/orders/DG-00000000?email=cliente@teste.com');
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:71: const checkout = (body) => get('/api/checkout', {
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:72: method: 'POST',
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:108: const webhook = (headers) => get('/api/webhook/asaas', {
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:109: method: 'POST',
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:118: const preflight = await fetch(`${base}/api/checkout`, {
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:119: method: 'OPTIONS',
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:120: headers: { Origin: 'https://exemplo.com', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type, x-admin-token' }
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:129: const videosList = await get('/api/videos');
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:131: assert.ok(Array.isArray(videosList.data.videos), '/api/videos deve devolver uma lista');
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:137: const saveVideo = (body, headers = {}) => get('/api/videos', {
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:138: method: 'POST',
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:148: const photosList = await get('/api/photos');
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:150: assert.ok(Array.isArray(photosList.data.photos), '/api/photos deve devolver uma lista');
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:157: const photoSave = (headers = {}) => get('/api/photos', {
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:158: method: 'POST',
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:164: assert.equal((await get('/api/customers')).status, 401);
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:165: assert.equal((await get('/api/customers', { headers: { 'x-admin-token': 'senha-errada' } })).status, 401);
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:166: const invalidCustomer = await get('/api/customers', {
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:167: method: 'POST',
+
+================================================================================
+10. IMPORTS E DEPENDENCIAS DO BACKEND
+================================================================================
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:4: import http from 'node:http';
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:5: import { spawn } from 'node:child_process';
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:6: import path from 'node:path';
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:7: import { fileURLToPath } from 'node:url';
+D:\projeto Daggo 0.0.1\backend\message.mjs:3: import { PRODUCTS } from './catalog.mjs';
+D:\projeto Daggo 0.0.1\backend\server.mjs:3: import http from 'node:http';
+D:\projeto Daggo 0.0.1\backend\server.mjs:4: import { randomInt, timingSafeEqual } from 'node:crypto';
+D:\projeto Daggo 0.0.1\backend\server.mjs:5: import os from 'node:os';
+D:\projeto Daggo 0.0.1\backend\server.mjs:6: import { promises as fs } from 'node:fs';
+D:\projeto Daggo 0.0.1\backend\server.mjs:7: import path from 'node:path';
+D:\projeto Daggo 0.0.1\backend\server.mjs:8: import { fileURLToPath } from 'node:url';
+D:\projeto Daggo 0.0.1\backend\server.mjs:9: import { PRODUCTS } from './catalog.mjs';
+D:\projeto Daggo 0.0.1\backend\server.mjs:10: import { PDV_CATALOG } from './pdv-catalog.mjs';
+D:\projeto Daggo 0.0.1\backend\server.mjs:11: import {
+D:\projeto Daggo 0.0.1\backend\server.mjs:35: import { findOrCreateCustomer, createPayment, getIdentificationField, getPixQrCode, getPayment, AsaasError } from './asaas.mjs';
+D:\projeto Daggo 0.0.1\backend\server.mjs:36: import { buildWhatsAppMessage, buildCustomerThankYouMessage, buildEmailText } from './message.mjs';
+D:\projeto Daggo 0.0.1\backend\store.mjs:4: import { promises as fs } from 'node:fs';
+D:\projeto Daggo 0.0.1\backend\store.mjs:5: import path from 'node:path';
+D:\projeto Daggo 0.0.1\backend\store.mjs:6: import { fileURLToPath } from 'node:url';
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:3: import http from 'node:http';
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:4: import { spawn } from 'node:child_process';
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:5: import { promises as fs } from 'node:fs';
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:6: import path from 'node:path';
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:7: import os from 'node:os';
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:8: import assert from 'node:assert/strict';
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:9: import { fileURLToPath } from 'node:url';
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:3: import assert from 'node:assert/strict';
+
+================================================================================
+11. NOMES DAS VARIAVEIS DE AMBIENTE USADAS NO BACKEND (SEM VALORES)
+================================================================================
+AI_API_KEY
+AI_BASE_URL
+AI_MODEL
+ASAAS_API_KEY
+ASAAS_BASE_URL
+ASAAS_ENV
+ASAAS_WEBHOOK_TOKEN
+CUSTOMERS_FILE
+CUSTOMERS_REDIS_KEY
+DELIVERY_DRIVER_TOKEN
+EMAIL_FROM
+ERP_FILE
+ERP_REDIS_KEY
+FINANCE_FILE
+FINANCE_REDIS_KEY
+ORDERS_FILE
+ORDERS_REDIS_KEY
+PHOTOS_FILE
+PHOTOS_REDIS_KEY
+PORT
+PRODUCTS_FILE
+PRODUCTS_REDIS_KEY
+RESEND_API_KEY
+RESEND_BASE_URL
+SALES_FILE
+SALES_REDIS_KEY
+SELLER_WHATSAPP
+UPSTASH_REDIS_REST_TOKEN
+UPSTASH_REDIS_REST_URL
+VIDEOS_ADMIN_TOKEN
+VIDEOS_FILE
+VIDEOS_REDIS_KEY
+ZAPI_BASE_URL
+ZAPI_CHANNEL_ID
+ZAPI_SECRET_KEY
+
+================================================================================
+12. ONDE O BACKEND LE E GRAVA DADOS
+================================================================================
+D:\projeto Daggo 0.0.1\backend\asaas.mjs:21: 'Content-Type': 'application/json',
+D:\projeto Daggo 0.0.1\backend\asaas.mjs:24: body: body ? JSON.stringify(body) : undefined
+D:\projeto Daggo 0.0.1\backend\asaas.mjs:29: const data = await response.json().catch(() => null);
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:13: req.on('end', () => { try { resolve(raw ? JSON.parse(raw) : {}); } catch { resolve({}); } });
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:15: const json = (res, status, body) => {
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:16: res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:17: res.end(JSON.stringify(body));
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:25: if (url.pathname === '/__calls') return json(res, 200, calls);
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:26: if (url.pathname === '/__reset') { calls.asaas = []; calls.zapi = []; calls.resend = []; return json(res, 200, { ok: true }); }
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:30: json(res, result.httpStatus || 200, result.body ?? result);
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:83: ORDERS_FILE: path.join(here, 'data', 'dev-orders.json')
+D:\projeto Daggo 0.0.1\backend\server.mjs:76: const json = (res, status, body) => {
+D:\projeto Daggo 0.0.1\backend\server.mjs:78: 'Content-Type': 'application/json; charset=utf-8',
+D:\projeto Daggo 0.0.1\backend\server.mjs:84: res.end(JSON.stringify(body));
+D:\projeto Daggo 0.0.1\backend\server.mjs:87: const readJson = (req, maxBytes = 200_000) => new Promise((resolve, reject) => {
+D:\projeto Daggo 0.0.1\backend\server.mjs:108: resolve(JSON.parse(raw));
+D:\projeto Daggo 0.0.1\backend\server.mjs:110: reject(new HttpError(400, 'JSON inválido.'));
+D:\projeto Daggo 0.0.1\backend\server.mjs:156: 'Content-Type': 'application/json'
+D:\projeto Daggo 0.0.1\backend\server.mjs:158: body: JSON.stringify({
+D:\projeto Daggo 0.0.1\backend\server.mjs:168: try { data = JSON.parse(text); } catch { /* resposta não-JSON */ }
+D:\projeto Daggo 0.0.1\backend\server.mjs:182: 'Content-Type': 'application/json'
+D:\projeto Daggo 0.0.1\backend\server.mjs:184: body: JSON.stringify({
+D:\projeto Daggo 0.0.1\backend\server.mjs:191: const data = await response.json().catch(() => null);
+D:\projeto Daggo 0.0.1\backend\server.mjs:254: const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=br&q=${encodeURIComponent(query)}`;
+D:\projeto Daggo 0.0.1\backend\server.mjs:261: 'Accept': 'application/json'
+D:\projeto Daggo 0.0.1\backend\server.mjs:268: const data = await res.json().catch(() => []);
+D:\projeto Daggo 0.0.1\backend\server.mjs:309: const routeUrl = `https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson&steps=false&alternatives=false`;
+D:\projeto Daggo 0.0.1\backend\server.mjs:313: headers: { 'User-Agent': 'DaggoERP/1.0 (roteiro de entregas)', 'Accept': 'application/json' }
+D:\projeto Daggo 0.0.1\backend\server.mjs:319: const routeData = await routeRes.json().catch(() => null);
+D:\projeto Daggo 0.0.1\backend\server.mjs:679: const system = `Você é a Daggo IA, assistente oficial da Daggo Química, integrada a um ERP local. Responda em português do Brasil, de forma objetiva (até 3 parágrafos curtos), usando apenas os dados reais fornecidos abaixo. Nunca invente valores, nunca afirme ter enviado notas fiscais, transmitido transações ou feito pagamentos; tais ações dependem de configuração externa e certificação. Se não houver dado suficiente, diga isso com clareza e indique onde consultar no ERP.\n\nDados atuais do servidor (somente leitura): ${JSON.stringify(snap)}`;
+D:\projeto Daggo 0.0.1\backend\server.mjs:685: 'Content-Type': 'application/json'
+D:\projeto Daggo 0.0.1\backend\server.mjs:687: body: JSON.stringify({ model: AI_MODEL, max_tokens: 600, system, messages: [{ role: 'user', content: message }] })
+D:\projeto Daggo 0.0.1\backend\server.mjs:689: const data = await res.json().catch(() => null);
+D:\projeto Daggo 0.0.1\backend\server.mjs:830: 'Accept': 'application/json'
+D:\projeto Daggo 0.0.1\backend\server.mjs:837: const data = await res.json().catch(() => null);
+D:\projeto Daggo 0.0.1\backend\server.mjs:919: const data = await fetchOsrm(`/route/v1/driving/${pointStr(originPlace)};${pointStr(resolved[0])}?overview=full&geometries=geojson&steps=false&alternatives=false`);
+D:\projeto Daggo 0.0.1\backend\server.mjs:930: const data = await fetchOsrm(`/trip/v1/driving/${coords}?roundtrip=false&source=first&destination=any&steps=false&geometries=geojson&overview=full`);
+D:\projeto Daggo 0.0.1\backend\server.mjs:952: const data = await fetchOsrm(`/route/v1/driving/${fallbackCoords}?overview=full&geometries=geojson&steps=false&alternatives=false`);
+D:\projeto Daggo 0.0.1\backend\server.mjs:1141: const PHOTO_DATA_URL = /^data:image\/(?:jpeg|png|webp|gif);base64,/i;
+D:\projeto Daggo 0.0.1\backend\server.mjs:1145: if (PHOTO_DATA_URL.test(value)) {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2109: '.json': 'application/json; charset=utf-8',
+D:\projeto Daggo 0.0.1\backend\server.mjs:2110: '.webmanifest': 'application/manifest+json; charset=utf-8',
+D:\projeto Daggo 0.0.1\backend\server.mjs:2119: const BLOCKED = ['.env', '.env.example', '.gitignore', 'backend', 'tools', '.git', 'node_modules', 'package.json', 'package-lock.json', 'index.js', 'render.yaml'].map((name) => path.join(SITE_DIR, name));
+D:\projeto Daggo 0.0.1\backend\server.mjs:2129: const data = await fs.readFile(filePath);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2164: json(res, 200, {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2182: json(res, 200, { videos });
+D:\projeto Daggo 0.0.1\backend\server.mjs:2188: const body = await readJson(req);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2190: json(res, 200, result);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2196: json(res, 200, { photos });
+D:\projeto Daggo 0.0.1\backend\server.mjs:2202: const body = await readJson(req, MAX_PHOTOS_BODY_BYTES);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2204: json(res, 200, result);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2209: const body = await readJson(req);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2211: json(res, 201, result);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2218: json(res, 200, result);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2224: const body = await readJson(req);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2226: json(res, 200, result);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2230: json(res, 200, await handleGetCatalog());
+D:\projeto Daggo 0.0.1\backend\server.mjs:2236: json(res, 200, await handleGetProductsAdmin());
+D:\projeto Daggo 0.0.1\backend\server.mjs:2242: const body = await readJson(req);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2243: json(res, 200, await handleSaveProducts(body));
+D:\projeto Daggo 0.0.1\backend\server.mjs:2249: const body = await readJson(req);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2250: json(res, 200, await handleUpsertProduct(body));
+D:\projeto Daggo 0.0.1\backend\server.mjs:2256: json(res, 200, await handleDashboard(url));
+D:\projeto Daggo 0.0.1\backend\server.mjs:2262: json(res, 200, await getFinance());
+D:\projeto Daggo 0.0.1\backend\server.mjs:2268: const body = await readJson(req, 2_000_000);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2270: json(res, 200, { ok: true, ...saved });
+D:\projeto Daggo 0.0.1\backend\server.mjs:2321: json(res, 200, { periodo:{from,to:today,days}, resumo:{total,quantidade,ticket}, topProduto: topProdutos[0]||null, topCliente: topClientes[0]||null, topVendedor: topVendedores[0]||null, topProdutos, topClientes, topVendedores, porDia });
+D:\projeto Daggo 0.0.1\backend\server.mjs:2327: const body = await readJson(req);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2328: json(res, 200, await handleAssistantChat(req, body));
+D:\projeto Daggo 0.0.1\backend\server.mjs:2336: json(res, 200, { ok: true, seller, erp: sellerPdvErp(erp, seller) });
+D:\projeto Daggo 0.0.1\backend\server.mjs:2343: json(res, 200, { ...(await buildDriverData()), driver });
+D:\projeto Daggo 0.0.1\backend\server.mjs:2350: json(res, 200, await driverDeliveryRoute(deliveryId));
+D:\projeto Daggo 0.0.1\backend\server.mjs:2356: const body = await readJson(req);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2358: json(res, 200, await optimizeDeliveryRoute(ids));
+D:\projeto Daggo 0.0.1\backend\server.mjs:2365: const body = await readJson(req);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2367: json(res, 200, await updateDriverDeliveryStatus(decodeURIComponent(driverStatusMatch[1]), action));
+D:\projeto Daggo 0.0.1\backend\server.mjs:2380: json(res, 200, await resolveDeliveryRoute(origin, destination, city));
+D:\projeto Daggo 0.0.1\backend\server.mjs:2386: json(res, 200, await getErp());
+D:\projeto Daggo 0.0.1\backend\server.mjs:2392: const body = await readJson(req, 5_000_000);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2394: json(res, 200, { ok: true, ...saved });
+D:\projeto Daggo 0.0.1\backend\server.mjs:2449: json(res, 200, {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2476: if (req.method === 'GET' && path === '/api/finance/backup.json') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:2479: const payload = JSON.stringify({ exportedAt: new Date().toISOString(), finance }, null, 2);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2481: 'Content-Type': 'application/json; charset=utf-8',
+D:\projeto Daggo 0.0.1\backend\server.mjs:2482: 'Content-Disposition': 'attachment; filename="backup-daggo.json"',
+D:\projeto Daggo 0.0.1\backend\server.mjs:2491: const body = await readJson(req);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2494: json(res, 201, result);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2501: json(res, 200, result);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2509: json(res, 200, result);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2514: const body = await readJson(req);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2516: json(res, 201, result);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2523: json(res, 200, result);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2528: const body = await readJson(req);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2530: json(res, 200, result);
+D:\projeto Daggo 0.0.1\backend\server.mjs:2534: json(res, 404, { error: 'Rota não encontrada.' });
+D:\projeto Daggo 0.0.1\backend\server.mjs:2537: json(res, error.status, { error: error.message });
+D:\projeto Daggo 0.0.1\backend\server.mjs:2542: json(res, error.status, { error: error.message });
+D:\projeto Daggo 0.0.1\backend\server.mjs:2546: json(res, 500, { error: 'Erro interno no servidor.' });
+D:\projeto Daggo 0.0.1\backend\store.mjs:3: // - Senão, grava num arquivo JSON local (ORDERS_FILE), bom para testes e para servidor com disco persistente.
+D:\projeto Daggo 0.0.1\backend\store.mjs:9: const DATA_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'data');
+D:\projeto Daggo 0.0.1\backend\store.mjs:11: const FILE = process.env.ORDERS_FILE || path.join(DATA_DIR, 'orders.json');
+D:\projeto Daggo 0.0.1\backend\store.mjs:12: const VIDEOS_FILE = process.env.VIDEOS_FILE || path.join(DATA_DIR, 'videos.json');
+D:\projeto Daggo 0.0.1\backend\store.mjs:13: const PHOTOS_FILE = process.env.PHOTOS_FILE || path.join(DATA_DIR, 'photos.json');
+D:\projeto Daggo 0.0.1\backend\store.mjs:14: const CUSTOMERS_FILE = process.env.CUSTOMERS_FILE || path.join(DATA_DIR, 'customers.json');
+D:\projeto Daggo 0.0.1\backend\store.mjs:28: 'Content-Type': 'application/json'
+D:\projeto Daggo 0.0.1\backend\store.mjs:30: body: JSON.stringify(command)
+D:\projeto Daggo 0.0.1\backend\store.mjs:32: const data = await response.json().catch(() => null);
+D:\projeto Daggo 0.0.1\backend\store.mjs:42: return raw ? JSON.parse(raw) : [];
+D:\projeto Daggo 0.0.1\backend\store.mjs:45: const raw = await fs.readFile(FILE, 'utf8');
+D:\projeto Daggo 0.0.1\backend\store.mjs:46: const data = JSON.parse(raw);
+D:\projeto Daggo 0.0.1\backend\store.mjs:55: await redis(['SET', REDIS_KEY, JSON.stringify(orders)]);
+D:\projeto Daggo 0.0.1\backend\store.mjs:59: await fs.writeFile(FILE, JSON.stringify(orders, null, 2), 'utf8');
+D:\projeto Daggo 0.0.1\backend\store.mjs:116: const raw = await fs.readFile(VIDEOS_FILE, 'utf8');
+D:\projeto Daggo 0.0.1\backend\store.mjs:117: return normalizeVideoList(JSON.parse(raw));
+D:\projeto Daggo 0.0.1\backend\store.mjs:128: return normalizeVideoList(JSON.parse(raw));
+D:\projeto Daggo 0.0.1\backend\store.mjs:139: await redis(['SET', VIDEOS_REDIS_KEY, JSON.stringify(safeVideos)]);
+D:\projeto Daggo 0.0.1\backend\store.mjs:143: await fs.writeFile(VIDEOS_FILE, JSON.stringify(safeVideos, null, 2), 'utf8');
+D:\projeto Daggo 0.0.1\backend\store.mjs:172: const raw = await fs.readFile(PHOTOS_FILE, 'utf8');
+D:\projeto Daggo 0.0.1\backend\store.mjs:173: return normalizePhotoList(JSON.parse(raw));
+D:\projeto Daggo 0.0.1\backend\store.mjs:184: return normalizePhotoList(JSON.parse(raw));
+D:\projeto Daggo 0.0.1\backend\store.mjs:195: await redis(['SET', PHOTOS_REDIS_KEY, JSON.stringify(safePhotos)]);
+D:\projeto Daggo 0.0.1\backend\store.mjs:199: await fs.writeFile(PHOTOS_FILE, JSON.stringify(safePhotos, null, 2), 'utf8');
+D:\projeto Daggo 0.0.1\backend\store.mjs:236: const raw = await fs.readFile(CUSTOMERS_FILE, 'utf8');
+D:\projeto Daggo 0.0.1\backend\store.mjs:237: return normalizeCustomerList(JSON.parse(raw));
+D:\projeto Daggo 0.0.1\backend\store.mjs:248: return normalizeCustomerList(JSON.parse(raw));
+D:\projeto Daggo 0.0.1\backend\store.mjs:259: await redis(['SET', CUSTOMERS_REDIS_KEY, JSON.stringify(safeCustomers)]);
+D:\projeto Daggo 0.0.1\backend\store.mjs:263: await fs.writeFile(CUSTOMERS_FILE, JSON.stringify(safeCustomers, null, 2), 'utf8');
+D:\projeto Daggo 0.0.1\backend\store.mjs:268: const SALES_FILE = process.env.SALES_FILE || path.join(DATA_DIR, 'sales.json');
+D:\projeto Daggo 0.0.1\backend\store.mjs:327: const raw = await fs.readFile(SALES_FILE, 'utf8');
+D:\projeto Daggo 0.0.1\backend\store.mjs:328: return normalizeSaleList(JSON.parse(raw));
+D:\projeto Daggo 0.0.1\backend\store.mjs:338: try { return normalizeSaleList(JSON.parse(raw)); } catch { return []; }
+D:\projeto Daggo 0.0.1\backend\store.mjs:346: await redis(['SET', SALES_REDIS_KEY, JSON.stringify(safe)]);
+D:\projeto Daggo 0.0.1\backend\store.mjs:350: await fs.writeFile(SALES_FILE, JSON.stringify(safe, null, 2), 'utf8');
+D:\projeto Daggo 0.0.1\backend\store.mjs:369: const PRODUCTS_FILE = process.env.PRODUCTS_FILE || path.join(DATA_DIR, 'products.json');
+D:\projeto Daggo 0.0.1\backend\store.mjs:393: const raw = await fs.readFile(PRODUCTS_FILE, 'utf8');
+D:\projeto Daggo 0.0.1\backend\store.mjs:394: return normalizeProductList(JSON.parse(raw));
+D:\projeto Daggo 0.0.1\backend\store.mjs:404: try { return normalizeProductList(JSON.parse(raw)); } catch { /* fall through */ }
+D:\projeto Daggo 0.0.1\backend\store.mjs:407: if (seeded.length) await redis(['SET', PRODUCTS_REDIS_KEY, JSON.stringify(seeded)]);
+D:\projeto Daggo 0.0.1\backend\store.mjs:420: await redis(['SET', PRODUCTS_REDIS_KEY, JSON.stringify(safe)]);
+D:\projeto Daggo 0.0.1\backend\store.mjs:424: await fs.writeFile(PRODUCTS_FILE, JSON.stringify(safe, null, 2), 'utf8');
+D:\projeto Daggo 0.0.1\backend\store.mjs:429: const FIN_FILE = process.env.FINANCE_FILE || path.join(DATA_DIR, 'finance.json');
+D:\projeto Daggo 0.0.1\backend\store.mjs:560: try { return normalizeFinance(JSON.parse(await fs.readFile(FIN_FILE, 'utf8'))); }
+D:\projeto Daggo 0.0.1\backend\store.mjs:569: await redis(['SET', FIN_REDIS_KEY, JSON.stringify(seeded)]);
+D:\projeto Daggo 0.0.1\backend\store.mjs:572: try { return normalizeFinance(JSON.parse(raw)); } catch { return defaultFinance(); }
+D:\projeto Daggo 0.0.1\backend\store.mjs:583: await redis(['SET', FIN_REDIS_KEY, JSON.stringify(safe)]);
+D:\projeto Daggo 0.0.1\backend\store.mjs:587: await fs.writeFile(FIN_FILE, JSON.stringify(safe, null, 2), 'utf8');
+D:\projeto Daggo 0.0.1\backend\store.mjs:593: const ERP_FILE = process.env.ERP_FILE || path.join(DATA_DIR, 'erp.json');
+D:\projeto Daggo 0.0.1\backend\store.mjs:759: if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return JSON.parse(JSON.stringify(def));
+D:\projeto Daggo 0.0.1\backend\store.mjs:760: const out = JSON.parse(JSON.stringify(def));
+D:\projeto Daggo 0.0.1\backend\store.mjs:827: try { return normalizeErp(JSON.parse(await fs.readFile(ERP_FILE,'utf8'))); }
+D:\projeto Daggo 0.0.1\backend\store.mjs:834: if (!raw) { const seeded = defaultErp(); await redis(['SET', ERP_REDIS_KEY, JSON.stringify(seeded)]); return seeded; }
+D:\projeto Daggo 0.0.1\backend\store.mjs:835: try { return normalizeErp(JSON.parse(raw)); } catch { return defaultErp(); }
+D:\projeto Daggo 0.0.1\backend\store.mjs:844: if (useRedis) { await redis(['SET', ERP_REDIS_KEY, JSON.stringify(safe)]); return safe; }
+D:\projeto Daggo 0.0.1\backend\store.mjs:846: await fs.writeFile(ERP_FILE, JSON.stringify(safe, null, 2), 'utf8');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:12: const ordersFile = path.join(os.tmpdir(), `daggo-orders-test-${Date.now()}.json`);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:13: const videosFile = path.join(os.tmpdir(), `daggo-videos-test-${Date.now()}.json`);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:14: const photosFile = path.join(os.tmpdir(), `daggo-photos-test-${Date.now()}.json`);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:15: const customersFile = path.join(os.tmpdir(), `daggo-customers-test-${Date.now()}.json`);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:21: try { resolve(raw ? JSON.parse(raw) : {}); } catch { resolve({}); }
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:27: res.setHeader('Content-Type', 'application/json');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:31: res.end(JSON.stringify(result.body ?? result));
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:34: res.end(JSON.stringify({ error: error.message }));
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:168: headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:169: body: body ? JSON.stringify(body) : undefined
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:171: const data = await response.json().catch(() => null);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:247: assert.equal(checkout.status, 201, JSON.stringify(checkout.data));
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:293: assert.equal(webhook.status, 200, JSON.stringify(webhook.data));
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:354: assert.equal(checkout2.status, 201, JSON.stringify(checkout2.data));
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:363: headers: { 'Content-Type': 'application/json' },
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:364: body: JSON.stringify({ id: order2.boleto.paymentId, paymentDate: '2026-12-27' })
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:389: assert.equal(checkoutPix.status, 201, JSON.stringify(checkoutPix.data));
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:407: headers: { 'Content-Type': 'application/json' },
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:408: body: JSON.stringify({ id: pixOrder.boleto.paymentId, paymentDate: '2026-12-27' })
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:454: assert.equal(videosSalvos.status, 200, JSON.stringify(videosSalvos.data));
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:472: assert.equal(videosReenviados.status, 200, JSON.stringify(videosReenviados.data));
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:515: assert.equal(photosSaved.status, 200, JSON.stringify(photosSaved.data));
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:548: assert.equal(compradorCompletaCadastro.status, 201, JSON.stringify(compradorCompletaCadastro.data));
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:563: assert.equal(cadastroMaria.status, 201, JSON.stringify(cadastroMaria.data));
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:568: assert.equal(clientesAdmin.status, 200, JSON.stringify(clientesAdmin.data));
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:604: console.error('--- chamadas Asaas ---\n' + JSON.stringify(calls.asaas.map((c) => ({ method: c.method, path: c.path })), null, 2));
+D:\projeto Daggo 0.0.1\backend\test-sandbox-checkout.mjs:5: const health = await fetch(`${base}/api/health`).then((r) => r.json());
+D:\projeto Daggo 0.0.1\backend\test-sandbox-checkout.mjs:6: console.log('health:', JSON.stringify(health));
+D:\projeto Daggo 0.0.1\backend\test-sandbox-checkout.mjs:22: headers: { 'Content-Type': 'application/json' },
+D:\projeto Daggo 0.0.1\backend\test-sandbox-checkout.mjs:23: body: JSON.stringify(payload)
+D:\projeto Daggo 0.0.1\backend\test-sandbox-checkout.mjs:25: const data = await response.json();
+D:\projeto Daggo 0.0.1\backend\test-sandbox-checkout.mjs:28: console.log('erro:', JSON.stringify(data));
+D:\projeto Daggo 0.0.1\backend\test-sandbox-checkout.mjs:32: console.log(JSON.stringify({
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:13: try { data = JSON.parse(text); } catch { /* html/binário */ }
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:53: for (const secretPath of ['/.env', '/.env.example', '/backend/server.mjs', '/backend/.env', '/package.json', '/.git/config', '/render.yaml', '/tools/test-whatsapp.mjs', '/%2e%2e/.env', '/..%2f.env', '/backend/../.env']) {
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:61: // 4. Rota de API inexistente continua 404 em JSON
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:68: step('rotas inexistentes respondem 404 em JSON');
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:73: headers: { 'Content-Type': 'application/json' },
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:74: body: JSON.stringify(body)
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:110: headers: { 'Content-Type': 'application/json', ...headers },
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:111: body: JSON.stringify({ event: 'PAYMENT_RECEIVED', payment: { id: 'pay_x', externalReference: 'DG-000' } })
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:139: headers: { 'Content-Type': 'application/json', ...headers },
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:140: body: JSON.stringify(body)
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:159: headers: { 'Content-Type': 'application/json', ...headers },
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:160: body: JSON.stringify({ photos: [{ url: 'https://exemplo.com/foto.jpg' }] })
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:168: headers: { 'Content-Type': 'application/json' },
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:169: body: JSON.stringify({ nome: 'Cliente Teste', email: 'invalido', cpfCnpj: '123' })
+
+================================================================================
+13. LOGIN, TOKEN E PERMISSOES
+================================================================================
+D:\projeto Daggo 0.0.1\pdv.js:7: const TOKEN_KEY = 'daggo:pdvToken';
+D:\projeto Daggo 0.0.1\pdv.js:14: const SELLER_TOKEN_KEY = 'daggo:pdvSellerToken';
+D:\projeto Daggo 0.0.1\pdv.js:53: token: localStorage.getItem(TOKEN_KEY) || '',
+D:\projeto Daggo 0.0.1\pdv.js:67: sellerToken: localStorage.getItem(SELLER_TOKEN_KEY) || '',
+D:\projeto Daggo 0.0.1\pdv.js:180: function hasAdminAuth() { return !!state.token; }
+D:\projeto Daggo 0.0.1\pdv.js:181: function hasSellerAuth() { return !state.token && !!state.sellerToken; }
+D:\projeto Daggo 0.0.1\pdv.js:185: if (state.token) headers['x-admin-token'] = state.token;
+D:\projeto Daggo 0.0.1\pdv.js:186: else if (state.sellerToken) headers['x-seller-token'] = state.sellerToken;
+D:\projeto Daggo 0.0.1\pdv.js:314: || !!($('loginGate') && !$('loginGate').hidden);
+D:\projeto Daggo 0.0.1\pdv.js:509: const sellerMode = !state.token && !!state.sellerToken;
+D:\projeto Daggo 0.0.1\pdv.js:512: state.token ? api('/api/erp') : (sellerMode ? api('/api/seller/data') : Promise.resolve(null))
+D:\projeto Daggo 0.0.1\pdv.js:518: state.erpError = sellerMode ? 'Código de vendedor inválido' : 'Token inválido';
+D:\projeto Daggo 0.0.1\pdv.js:521: showLogin('Seu código de vendedor não é mais válido ou o vendedor foi desativado. Entre novamente com seu código.');
+D:\projeto Daggo 0.0.1\pdv.js:522: } else if (state.token && state.erpAuthOk !== false && !opts.silent) {
+D:\projeto Daggo 0.0.1\pdv.js:523: toast('Token de administração inválido. Confira nas configurações.', 'error', 'key');
+D:\projeto Daggo 0.0.1\pdv.js:872: return `<div class="prod-card" role="button" tabindex="0" data-add-code="${escapeHtml(p.code)}" data-add-name="${escapeHtml(p.name)}" aria-label="Adicionar ${escapeHtml(p.name)}">
+D:\projeto Daggo 0.0.1\pdv.js:1092: if (status) status.textContent = 'Não foi possível acessar a câmera. Verifique a permissão ou digite o código na busca.';
+D:\projeto Daggo 0.0.1\pdv.js:1448: <p class="feedback error" id="pdError" role="alert"></p>`;
+D:\projeto Daggo 0.0.1\pdv.js:1557: showLogin('Seu código de vendedor não é mais válido. Entre novamente para continuar vendendo.');
+D:\projeto Daggo 0.0.1\pdv.js:1560: toast('Token de administração inválido. Confira nas configurações.', 'error', 'key');
+D:\projeto Daggo 0.0.1\pdv.js:1856: list.innerHTML = `<div class="empty"><span class="mi">key</span><strong>Entre com seu código de vendedor</strong><small>As vendas registradas no servidor aparecem aqui depois de entrar. As vendas offline continuam salvas neste aparelho.</small><button class="btn-line" type="button" data-open-login="1" style="margin-top:8px"><span class="mi">login</span>Entrar</button></div>`;
+D:\projeto Daggo 0.0.1\pdv.js:1890: showLogin('Seu código de vendedor não é mais válido. Entre novamente com seu código.');
+D:\projeto Daggo 0.0.1\pdv.js:1892: list.innerHTML = `<div class="empty"><span class="mi">key</span><strong>${seller ? 'Código de vendedor inválido' : 'Token de administração inválido'}</strong><small>Entre novamente para ver as vendas do dia.</small><button class="btn-line" type="button" ${seller ? 'data-open-login="1"' : 'data-open-config="1"'} style="margin-top:8px"><span class="mi">login</span>Entrar novamente</button></div>`;
+D:\projeto Daggo 0.0.1\pdv.js:1923: if (!opts.auto) { toast('Entre com seu código de vendedor para sincronizar as vendas.', 'error', 'key'); showLogin(); }
+D:\projeto Daggo 0.0.1\pdv.js:1946: if (err.status === 401 || err.status === 403) { lastErr = hasSellerAuth() ? 'Código de vendedor inválido. Entre novamente.' : 'Token de administração inválido. Confira nas configurações.'; break; }
+D:\projeto Daggo 0.0.1\pdv.js:1966: if (/Código de vendedor inválido/.test(lastErr)) { clearSellerSession(false); showLogin(lastErr); }
+D:\projeto Daggo 0.0.1\pdv.js:1967: else if (/Token de administração inválido/.test(lastErr)) openConfig();
+D:\projeto Daggo 0.0.1\pdv.js:2013: if (err.status === 401 || err.status === 403) { toast('Token de administração inválido. Confira nas configurações.', 'error', 'key'); openConfig(); return; }
+D:\projeto Daggo 0.0.1\pdv.js:2093: ? 'Token de administração inválido. Confira nas configurações.'
+D:\projeto Daggo 0.0.1\pdv.js:2109: ? `<div class="card"><div class="card-body"><div class="hint-box"><span class="mi">error</span><div>${escapeHtml(state.closingError)}</div></div><button class="btn-line" type="button" data-open-config="1" style="margin-top:8px"><span class="mi">settings</span>Configurar token</button></div></div>`
+D:\projeto Daggo 0.0.1\pdv.js:2133: ${!state.token ? `<div class="card"><div class="card-body"><div class="hint-box"><span class="mi">key</span><div>Configure o token de administração para carregar as vendas do dia e registrar o fechamento no ERP.</div></div><button class="btn-line" type="button" data-open-config="1" style="margin-top:8px"><span class="mi">settings</span>Configurar token</button></div></div>` : ''}
+D:\projeto Daggo 0.0.1\pdv.js:2189: btn.disabled = !!state.savingClosing || !state.token || !!state.closingError || !!state.closingLoading || counted == null || counted < 0 || !openingOk;
+D:\projeto Daggo 0.0.1\pdv.js:2224: if (!state.token) {
+D:\projeto Daggo 0.0.1\pdv.js:2225: toast('Configure o token de administração para registrar o fechamento no ERP.', 'error', 'key');
+D:\projeto Daggo 0.0.1\pdv.js:2300: toast('Token de administração inválido. Confira nas configurações.', 'error', 'key');
+D:\projeto Daggo 0.0.1\pdv.js:2309: // Login (vendedor / administrador), configurações e barra superior
+D:\projeto Daggo 0.0.1\pdv.js:2323: : 'sem acesso — entre com seu código de vendedor ou token de administração';
+D:\projeto Daggo 0.0.1\pdv.js:2335: if ($('tokenInput')) $('tokenInput').value = state.token || '';
+D:\projeto Daggo 0.0.1\pdv.js:2340: function showLogin(message = '') {
+D:\projeto Daggo 0.0.1\pdv.js:2341: const gate = $('loginGate');
+D:\projeto Daggo 0.0.1\pdv.js:2346: if (message) showSellerLoginError(message);
+D:\projeto Daggo 0.0.1\pdv.js:2347: setTimeout(() => { if (gate.hidden === false) $('sellerLoginCode')?.focus(); }, 60);
+D:\projeto Daggo 0.0.1\pdv.js:2350: function hideLogin() {
+D:\projeto Daggo 0.0.1\pdv.js:2351: const gate = $('loginGate');
+D:\projeto Daggo 0.0.1\pdv.js:2356: function showSellerLoginError(msg) {
+D:\projeto Daggo 0.0.1\pdv.js:2357: const el = $('sellerLoginError');
+D:\projeto Daggo 0.0.1\pdv.js:2363: function showAdminLoginError(msg) {
+D:\projeto Daggo 0.0.1\pdv.js:2364: const el = $('adminLoginError');
+D:\projeto Daggo 0.0.1\pdv.js:2370: function setLoginBusy(btn, busy, label) {
+D:\projeto Daggo 0.0.1\pdv.js:2378: localStorage.removeItem(SELLER_TOKEN_KEY);
+D:\projeto Daggo 0.0.1\pdv.js:2381: state.sellerToken = '';
+D:\projeto Daggo 0.0.1\pdv.js:2401: state.token = raw;
+D:\projeto Daggo 0.0.1\pdv.js:2405: localStorage.setItem(TOKEN_KEY, raw);
+D:\projeto Daggo 0.0.1\pdv.js:2406: localStorage.removeItem(SELLER_TOKEN_KEY);
+D:\projeto Daggo 0.0.1\pdv.js:2409: state.sellerToken = '';
+D:\projeto Daggo 0.0.1\pdv.js:2411: hideLogin();
+D:\projeto Daggo 0.0.1\pdv.js:2421: async function handleSellerLogin(ev) {
+D:\projeto Daggo 0.0.1\pdv.js:2424: const code = String($('sellerLoginCode')?.value || '').trim();
+D:\projeto Daggo 0.0.1\pdv.js:2426: showSellerLoginError('Digite o código de acesso do vendedor.');
+D:\projeto Daggo 0.0.1\pdv.js:2427: $('sellerLoginCode')?.focus();
+D:\projeto Daggo 0.0.1\pdv.js:2430: const btn = $('sellerLoginBtn');
+D:\projeto Daggo 0.0.1\pdv.js:2431: const normalLabel = '<span class="mi">login</span><span>Entrar</span>';
+D:\projeto Daggo 0.0.1\pdv.js:2433: showSellerLoginError('');
+D:\projeto Daggo 0.0.1\pdv.js:2434: setLoginBusy(btn, true);
+D:\projeto Daggo 0.0.1\pdv.js:2437: headers: { 'x-seller-token': code },
+D:\projeto Daggo 0.0.1\pdv.js:2449: localStorage.removeItem(TOKEN_KEY);
+D:\projeto Daggo 0.0.1\pdv.js:2450: localStorage.setItem(SELLER_TOKEN_KEY, code);
+D:\projeto Daggo 0.0.1\pdv.js:2452: state.token = '';
+D:\projeto Daggo 0.0.1\pdv.js:2453: state.sellerToken = code;
+D:\projeto Daggo 0.0.1\pdv.js:2462: hideLogin();
+D:\projeto Daggo 0.0.1\pdv.js:2463: $('sellerLoginCode').value = '';
+D:\projeto Daggo 0.0.1\pdv.js:2473: if (err.status === 401) showSellerLoginError('Código inválido ou vendedor inativo. Confira o código no ERP em Pessoas → Equipe → Vendedor.');
+D:\projeto Daggo 0.0.1\pdv.js:2474: else if (err.status === 503) showSellerLoginError(err.message);
+D:\projeto Daggo 0.0.1\pdv.js:2475: else if (!err.status) showSellerLoginError('Não foi possível conectar ao servidor. Verifique se o PC está ligado e o PDV está na mesma rede.');
+D:\projeto Daggo 0.0.1\pdv.js:2476: else showSellerLoginError(err.message || 'Não foi possível entrar agora. Tente novamente.');
+D:\projeto Daggo 0.0.1\pdv.js:2479: setLoginBusy(btn, false, normalLabel);
+D:\projeto Daggo 0.0.1\pdv.js:2483: async function handleAdminLogin(ev) {
+D:\projeto Daggo 0.0.1\pdv.js:2486: const raw = String($('adminLoginToken')?.value || '').trim();
+D:\projeto Daggo 0.0.1\pdv.js:2488: showAdminLoginError('Informe o token de administração do servidor.');
+D:\projeto Daggo 0.0.1\pdv.js:2489: $('adminLoginToken')?.focus();
+D:\projeto Daggo 0.0.1\pdv.js:2492: const btn = $('adminLoginBtn');
+D:\projeto Daggo 0.0.1\pdv.js:2493: const normalLabel = '<span class="mi">login</span> Entrar como administrador';
+D:\projeto Daggo 0.0.1\pdv.js:2495: showAdminLoginError('');
+D:\projeto Daggo 0.0.1\pdv.js:2496: setLoginBusy(btn, true);
+D:\projeto Daggo 0.0.1\pdv.js:2500: const res = await fetch(apiBase() + '/api/erp', { headers: { 'x-admin-token': raw }, cache: 'no-store' });
+D:\projeto Daggo 0.0.1\pdv.js:2503: setLoginBusy(btn, false, normalLabel);
+D:\projeto Daggo 0.0.1\pdv.js:2506: showAdminLoginError('Token inválido. Use o valor de VIDEOS_ADMIN_TOKEN do servidor.');
+D:\projeto Daggo 0.0.1\pdv.js:2509: $('adminLoginToken').value = '';
+D:\projeto Daggo 0.0.1\pdv.js:2513: async function saveToken() {
+D:\projeto Daggo 0.0.1\pdv.js:2514: const raw = String($('tokenInput')?.value || '').trim();
+D:\projeto Daggo 0.0.1\pdv.js:2516: toast('Informe o token de administração ou use "Sair / trocar acesso".', 'error', 'key');
+D:\projeto Daggo 0.0.1\pdv.js:2517: $('tokenInput')?.focus();
+D:\projeto Daggo 0.0.1\pdv.js:2520: const btn = $('btnSaveToken');
+D:\projeto Daggo 0.0.1\pdv.js:2526: const res = await fetch(apiBase() + '/api/erp', { headers: { 'x-admin-token': raw } });
+D:\projeto Daggo 0.0.1\pdv.js:2529: toast('Token inválido. Confira o token de administração configurado no servidor.', 'error', 'key');
+D:\projeto Daggo 0.0.1\pdv.js:2540: function clearToken() {
+D:\projeto Daggo 0.0.1\pdv.js:2541: state.token = '';
+D:\projeto Daggo 0.0.1\pdv.js:2542: try { localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ }
+D:\projeto Daggo 0.0.1\pdv.js:2543: if ($('tokenInput')) $('tokenInput').value = '';
+D:\projeto Daggo 0.0.1\pdv.js:2555: showLogin();
+D:\projeto Daggo 0.0.1\pdv.js:2556: toast('Acesso encerrado. Entre com o código do vendedor ou o token de administração.', 'info', 'logout');
+D:\projeto Daggo 0.0.1\pdv.js:2742: if (t.closest('[data-open-login]')) { showLogin(); return; }
+D:\projeto Daggo 0.0.1\pdv.js:2899: on('btnSaveToken', saveToken);
+D:\projeto Daggo 0.0.1\pdv.js:2900: on('btnClearToken', clearToken);
+D:\projeto Daggo 0.0.1\pdv.js:2901: on('tokenInput', () => { /* nada */ });
+D:\projeto Daggo 0.0.1\pdv.js:2903: // --- login ---
+D:\projeto Daggo 0.0.1\pdv.js:2904: $('sellerLoginForm')?.addEventListener('submit', handleSellerLogin);
+D:\projeto Daggo 0.0.1\pdv.js:2905: $('adminLoginForm')?.addEventListener('submit', handleAdminLogin);
+D:\projeto Daggo 0.0.1\pdv.js:2906: on('sellerLoginToggle', () => {
+D:\projeto Daggo 0.0.1\pdv.js:2907: const inp = $('sellerLoginCode');
+D:\projeto Daggo 0.0.1\pdv.js:2909: inp.type = inp.type === 'password' ? 'text' : 'password';
+D:\projeto Daggo 0.0.1\pdv.js:2912: on('adminLoginToggle', () => {
+D:\projeto Daggo 0.0.1\pdv.js:2913: const inp = $('adminLoginToken');
+D:\projeto Daggo 0.0.1\pdv.js:2915: inp.type = inp.type === 'password' ? 'text' : 'password';
+D:\projeto Daggo 0.0.1\pdv.js:2918: on('btnAdminLoginToggle', () => {
+D:\projeto Daggo 0.0.1\pdv.js:2919: const form = $('adminLoginForm');
+D:\projeto Daggo 0.0.1\pdv.js:2923: $('btnAdminLoginToggle').innerHTML = '<span class="mi">expand_less</span> Ocultar acesso administrativo';
+D:\projeto Daggo 0.0.1\pdv.js:2924: $('adminLoginToken')?.focus();
+D:\projeto Daggo 0.0.1\pdv.js:2925: showAdminLoginError('');
+D:\projeto Daggo 0.0.1\pdv.js:2927: $('btnAdminLoginToggle').innerHTML = '<span class="mi">admin_panel_settings</span> Entrar como administrador';
+D:\projeto Daggo 0.0.1\pdv.js:2986: if (!hasPdvAuth()) showLogin();
+D:\projeto Daggo 0.0.1\entregador.js:7: const TOKEN_KEY = 'daggo:driverToken';
+D:\projeto Daggo 0.0.1\entregador.js:39: token: '',
+D:\projeto Daggo 0.0.1\entregador.js:290: localStorage.removeItem(TOKEN_KEY);
+D:\projeto Daggo 0.0.1\entregador.js:295: state.token = '';
+D:\projeto Daggo 0.0.1\entregador.js:313: async function driverRequest(path, { method = 'GET', body, token, timeout = 25000 } = {}) {
+D:\projeto Daggo 0.0.1\entregador.js:314: const useToken = token === undefined ? state.token : token;
+D:\projeto Daggo 0.0.1\entregador.js:315: const headers = { 'x-driver-token': useToken };
+D:\projeto Daggo 0.0.1\entregador.js:357: function fetchDriverData(token) {
+D:\projeto Daggo 0.0.1\entregador.js:358: return driverRequest('/api/driver/data', { token, timeout: 20000 });
+D:\projeto Daggo 0.0.1\entregador.js:394: showLogin('Seu acesso expirou ou o código do entregador foi alterado. Entre novamente com o código atual.');
+D:\projeto Daggo 0.0.1\entregador.js:470: // Vistas / login
+D:\projeto Daggo 0.0.1\entregador.js:473: $('loginView').hidden = name !== 'login';
+D:\projeto Daggo 0.0.1\entregador.js:478: function showLoginError(message) {
+D:\projeto Daggo 0.0.1\entregador.js:479: const box = $('loginError');
+D:\projeto Daggo 0.0.1\entregador.js:489: function showLogin(message = '') {
+D:\projeto Daggo 0.0.1\entregador.js:490: showView('login');
+D:\projeto Daggo 0.0.1\entregador.js:491: showLoginError(message);
+D:\projeto Daggo 0.0.1\entregador.js:492: setLoginBusy(false);
+D:\projeto Daggo 0.0.1\entregador.js:493: $('loginCode').value = '';
+D:\projeto Daggo 0.0.1\entregador.js:497: function setLoginBusy(busy) {
+D:\projeto Daggo 0.0.1\entregador.js:498: const btn = $('loginBtn');
+D:\projeto Daggo 0.0.1\entregador.js:500: $('loginCode').disabled = Boolean(busy);
+D:\projeto Daggo 0.0.1\entregador.js:503: : '<span class="mi">login</span><span>Entrar</span>';
+D:\projeto Daggo 0.0.1\entregador.js:506: async function handleLoginSubmit(ev) {
+D:\projeto Daggo 0.0.1\entregador.js:509: const code = $('loginCode').value.trim();
+D:\projeto Daggo 0.0.1\entregador.js:511: showLoginError('Digite o código de acesso do entregador.');
+D:\projeto Daggo 0.0.1\entregador.js:512: $('loginCode').focus();
+D:\projeto Daggo 0.0.1\entregador.js:516: showLoginError('');
+D:\projeto Daggo 0.0.1\entregador.js:517: setLoginBusy(true);
+D:\projeto Daggo 0.0.1\entregador.js:521: setLoginBusy(false);
+D:\projeto Daggo 0.0.1\entregador.js:524: localStorage.setItem(TOKEN_KEY, code);
+D:\projeto Daggo 0.0.1\entregador.js:526: state.token = code;
+D:\projeto Daggo 0.0.1\entregador.js:534: $('loginCode').value = '';
+D:\projeto Daggo 0.0.1\entregador.js:540: setLoginBusy(false);
+D:\projeto Daggo 0.0.1\entregador.js:541: if (err.status === 401) showLoginError('Código inválido ou entregador inativo. Confira o código em Pessoas → Equipe → Entregador no ERP.');
+D:\projeto Daggo 0.0.1\entregador.js:542: else if (err.status === 503) showLoginError(err.message);
+D:\projeto Daggo 0.0.1\entregador.js:543: else if (err.offline) showLoginError('Não foi possível conectar ao servidor. Verifique a internet do aparelho e tente novamente.');
+D:\projeto Daggo 0.0.1\entregador.js:544: else showLoginError(err.message || 'Não foi possível entrar agora. Tente novamente.');
+D:\projeto Daggo 0.0.1\entregador.js:550: try { stored = localStorage.getItem(TOKEN_KEY) || ''; } catch { stored = ''; }
+D:\projeto Daggo 0.0.1\entregador.js:551: state.token = stored.trim();
+D:\projeto Daggo 0.0.1\entregador.js:552: if (!state.token) {
+D:\projeto Daggo 0.0.1\entregador.js:553: showView('login');
+D:\projeto Daggo 0.0.1\entregador.js:559: const data = await fetchDriverData(state.token);
+D:\projeto Daggo 0.0.1\entregador.js:569: showView('login');
+D:\projeto Daggo 0.0.1\entregador.js:570: showLoginError('Seu acesso não é mais válido. Entre novamente com o código do entregador.');
+D:\projeto Daggo 0.0.1\entregador.js:584: showView('login');
+D:\projeto Daggo 0.0.1\entregador.js:585: showLoginError(err.message || 'Não foi possível carregar suas entregas. Tente novamente.');
+D:\projeto Daggo 0.0.1\entregador.js:601: showLogin();
+D:\projeto Daggo 0.0.1\entregador.js:624: if (state.refreshing || !state.token) return false;
+D:\projeto Daggo 0.0.1\entregador.js:628: const data = await fetchDriverData(state.token);
+D:\projeto Daggo 0.0.1\entregador.js:1111: <button type="button" class="filter-chip${state.listFilter === f.v ? ' active' : ''}" role="tab" aria-selected="${state.listFilter === f.v}" data-action="filter" data-filter="${f.v}">
+D:\projeto Daggo 0.0.1\entregador.js:1670: if (!state.token) return;
+D:\projeto Daggo 0.0.1\entregador.js:1730: if (!state.token) return;
+D:\projeto Daggo 0.0.1\entregador.js:1898: $('loginForm').addEventListener('submit', handleLoginSubmit);
+D:\projeto Daggo 0.0.1\entregador.js:1899: $('loginToggle').addEventListener('click', () => {
+D:\projeto Daggo 0.0.1\entregador.js:1900: const input = $('loginCode');
+D:\projeto Daggo 0.0.1\entregador.js:1901: const show = input.type === 'password';
+D:\projeto Daggo 0.0.1\entregador.js:1902: input.type = show ? 'text' : 'password';
+D:\projeto Daggo 0.0.1\entregador.js:1903: $('loginToggle').innerHTML = `<span class="mi">${show ? 'visibility_off' : 'visibility'}</span>`;
+D:\projeto Daggo 0.0.1\entregador.js:1904: $('loginToggle').setAttribute('aria-label', show ? 'Ocultar código' : 'Mostrar código');
+D:\projeto Daggo 0.0.1\entregador.js:1922: if (state.token && state.data && !$('appView').hidden) refreshData({ silent: false });
+D:\projeto Daggo 0.0.1\entregador.js:1927: if (state.token && state.data && !$('appView').hidden) toast('Você está offline. Os dados exibidos são os últimos salvos.', 'error', 'cloud_off');
+D:\projeto Daggo 0.0.1\entregador.js:1930: if (!document.hidden && state.token && state.data && !state.refreshing && !$('appView').hidden) {
+D:\projeto Daggo 0.0.1\backend\asaas.mjs:20: access_token: API_KEY,
+D:\projeto Daggo 0.0.1\backend\dev-mocks.mjs:75: ASAAS_WEBHOOK_TOKEN: 'webhook-secret',
+D:\projeto Daggo 0.0.1\backend\server.mjs:39: // variáveis já definidas no ambiente. Assim o servidor sobe com o token admin e integrações.
+D:\projeto Daggo 0.0.1\backend\server.mjs:52: const ASAAS_WEBHOOK_TOKEN = process.env.ASAAS_WEBHOOK_TOKEN || '';
+D:\projeto Daggo 0.0.1\backend\server.mjs:53: const VIDEOS_ADMIN_TOKEN = process.env.VIDEOS_ADMIN_TOKEN || '';
+D:\projeto Daggo 0.0.1\backend\server.mjs:81: 'Access-Control-Allow-Headers': 'Content-Type, x-admin-token, x-driver-token, x-seller-token',
+D:\projeto Daggo 0.0.1\backend\server.mjs:155: Authorization: `Bearer ${ZAPI_SECRET_KEY}`,
+D:\projeto Daggo 0.0.1\backend\server.mjs:181: Authorization: `Bearer ${RESEND_API_KEY}`,
+D:\projeto Daggo 0.0.1\backend\server.mjs:207: if (!VIDEOS_ADMIN_TOKEN) throw new HttpError(503, 'VIDEOS_ADMIN_TOKEN não configurado no servidor.');
+D:\projeto Daggo 0.0.1\backend\server.mjs:208: if (!safeEqual(req.headers['x-admin-token'], VIDEOS_ADMIN_TOKEN)) {
+D:\projeto Daggo 0.0.1\backend\server.mjs:209: throw new HttpError(401, 'Senha de administrador inválida.');
+D:\projeto Daggo 0.0.1\backend\server.mjs:376: return String(process.env.DELIVERY_DRIVER_TOKEN || '').trim();
+D:\projeto Daggo 0.0.1\backend\server.mjs:384: const code = String(req.headers['x-driver-token'] || '').trim();
+D:\projeto Daggo 0.0.1\backend\server.mjs:390: const adminToken = String(VIDEOS_ADMIN_TOKEN || '').trim();
+D:\projeto Daggo 0.0.1\backend\server.mjs:391: if (!shared && !hasRegisteredDriverCodes(erp) && adminToken && safeEqual(code, adminToken)) return null;
+D:\projeto Daggo 0.0.1\backend\server.mjs:392: if (!shared && !hasRegisteredDriverCodes(erp) && !adminToken) {
+D:\projeto Daggo 0.0.1\backend\server.mjs:412: const code = String(req.headers['x-seller-token'] || '').trim();
+D:\projeto Daggo 0.0.1\backend\server.mjs:420: // PDV aceita token de administração (acesso total) ou código de vendedor cadastrado no ERP.
+D:\projeto Daggo 0.0.1\backend\server.mjs:422: if (req.headers['x-seller-token'] && !req.headers['x-admin-token']) {
+D:\projeto Daggo 0.0.1\backend\server.mjs:423: return { role: 'seller', seller: await verifySeller(req) };
+D:\projeto Daggo 0.0.1\backend\server.mjs:426: return { role: 'admin', seller: null };
+D:\projeto Daggo 0.0.1\backend\server.mjs:450: if (req.headers['x-admin-token']) {
+D:\projeto Daggo 0.0.1\backend\server.mjs:452: return { role: 'admin', name: 'Administrador' };
+D:\projeto Daggo 0.0.1\backend\server.mjs:454: if (req.headers['x-seller-token']) {
+D:\projeto Daggo 0.0.1\backend\server.mjs:456: return { role: 'seller', name: seller.name, seller };
+D:\projeto Daggo 0.0.1\backend\server.mjs:458: if (req.headers['x-driver-token']) {
+D:\projeto Daggo 0.0.1\backend\server.mjs:460: return { role: 'driver', name: driver?.name || 'Entregador', driver };
+D:\projeto Daggo 0.0.1\backend\server.mjs:480: const mineSales = auth.role === 'seller'
+D:\projeto Daggo 0.0.1\backend\server.mjs:486: perfil: auth.role,
+D:\projeto Daggo 0.0.1\backend\server.mjs:491: if (auth.role === 'driver') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:506: if (auth.role === 'seller') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:554: const suggestions = auth.role === 'driver' ? suggestionsDriver : (auth.role === 'seller' ? suggestionsSeller : suggestionsAdmin);
+D:\projeto Daggo 0.0.1\backend\server.mjs:561: if (auth.role === 'driver') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:586: if (auth.role === 'seller') {
+D:\projeto Daggo 0.0.1\backend\server.mjs:638: if (has('vendedor', 'codigo', 'acesso', 'senha', 'login', 'pdv')) {
+D:\projeto Daggo 0.0.1\backend\server.mjs:687: body: JSON.stringify({ model: AI_MODEL, max_tokens: 600, system, messages: [{ role: 'user', content: message }] })
+D:\projeto Daggo 0.0.1\backend\server.mjs:1712: if (!ASAAS_WEBHOOK_TOKEN) throw new HttpError(503, 'ASAAS_WEBHOOK_TOKEN não configurado no servidor.');
+D:\projeto Daggo 0.0.1\backend\server.mjs:1713: const receivedToken = String(req.headers['asaas-access-token'] || '');
+D:\projeto Daggo 0.0.1\backend\server.mjs:1714: if (receivedToken !== ASAAS_WEBHOOK_TOKEN) throw new HttpError(401, 'Token do webhook inválido.');
+D:\projeto Daggo 0.0.1\backend\server.mjs:2148: 'Access-Control-Allow-Headers': 'Content-Type, x-admin-token, x-driver-token, x-seller-token',
+D:\projeto Daggo 0.0.1\backend\server.mjs:2168: webhookConfigurado: Boolean(ASAAS_WEBHOOK_TOKEN),
+D:\projeto Daggo 0.0.1\backend\server.mjs:2172: videosAdminConfigurado: Boolean(VIDEOS_ADMIN_TOKEN),
+D:\projeto Daggo 0.0.1\backend\server.mjs:2173: adminConfigurado: Boolean(VIDEOS_ADMIN_TOKEN),
+D:\projeto Daggo 0.0.1\backend\server.mjs:2570: console.log(`Asaas: ${ASAAS_ENV} | Z-API: ${ZAPI_CHANNEL_ID ? 'configurado' : 'FALTA configurar'} | Webhook token: ${ASAAS_WEBHOOK_TOKEN ? 'ok' : 'FALTA configurar'} | Painel admin: ${VIDEOS_ADMIN_TOKEN ? 'ok' : 'FALTA configurar'} | Pedidos: ${storeInfo().type}`);
+D:\projeto Daggo 0.0.1\backend\store.mjs:2: // - Se UPSTASH_REDIS_REST_URL e UPSTASH_REDIS_REST_TOKEN existirem, usa o Upstash Redis (recomendado em produção/serverless).
+D:\projeto Daggo 0.0.1\backend\store.mjs:16: const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
+D:\projeto Daggo 0.0.1\backend\store.mjs:21: const useRedis = Boolean(UPSTASH_URL && UPSTASH_TOKEN);
+D:\projeto Daggo 0.0.1\backend\store.mjs:27: Authorization: `Bearer ${UPSTASH_TOKEN}`,
+D:\projeto Daggo 0.0.1\backend\store.mjs:600: users: [{ id:'admin', name:'Administrador', role:'admin', active:true, pin:'', permissions:['*'], shifts:[] }],
+D:\projeto Daggo 0.0.1\backend\store.mjs:620: { id:'ag-1', name:'Administrador', description:'Acesso total ao sistema', permissions:['*'], active:true },
+D:\projeto Daggo 0.0.1\backend\store.mjs:621: { id:'ag-2', name:'Caixa', description:'PDV e vendas', permissions:['pdv','vendas'], active:true },
+D:\projeto Daggo 0.0.1\backend\store.mjs:622: { id:'ag-3', name:'Contador', description:'Relatórios e arquivos fiscais', permissions:['relatorios','fiscal'], active:true }
+D:\projeto Daggo 0.0.1\backend\store.mjs:723: nuvemshopConfig: { enabled:false, storeId:'', token:'', note:'' },
+D:\projeto Daggo 0.0.1\backend\store.mjs:785: role:erpStr(s?.role||s?.cargo,80), hireDate:erpStr(s?.hireDate||s?.admissao,10),
+D:\projeto Daggo 0.0.1\backend\store.mjs:803: users: clean(d.users, (u,i)=>({ id:erpStr(u?.id,80)||('usr-'+(i+1)), name:erpStr(u?.name||u?.nome,120), role:erpStr(u?.role||'usuario',30)||'usuario', pin:erpStr(u?.pin,20), permissions:asArr(u?.permissions).map(p=>erpStr(p,60)).filter(Boolean), shifts:asArr(u?.shifts), active:u?.active!==false })).filter(x=>x.name),
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:64: calls.asaas.push({ method: req.method, path: url.pathname, body, token: req.headers.access_token });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:65: assert.equal(req.headers.access_token, 'test_asaas_key', 'Asaas deve receber access_token');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:116: calls.zapi.push({ path: url.pathname, auth: req.headers.authorization, body });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:117: if (req.headers.authorization !== 'Bearer test_zapi_secret') {
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:118: return { httpStatus: 401, body: { error: 'Authorization invalid' } };
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:129: calls.resend.push({ path: url.pathname, auth: req.headers.authorization, body });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:143: ASAAS_WEBHOOK_TOKEN: 'webhook-secret',
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:155: VIDEOS_ADMIN_TOKEN: 'videos-admin-secret'
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:281: // 5. Webhook sem token / token errado
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:282: const semToken = await api('POST', '/api/webhook/asaas', { event: 'PAYMENT_RECEIVED', payment: { id: 'pay_test_456', externalReference: order.id } });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:283: assert.equal(semToken.status, 401);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:284: const tokenErrado = await api('POST', '/api/webhook/asaas', { event: 'PAYMENT_RECEIVED', payment: { id: 'pay_test_456', externalReference: order.id } }, { 'asaas-access-token': 'errado' });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:285: assert.equal(tokenErrado.status, 401);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:286: step('webhook rejeita token ausente/errado');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:292: }, { 'asaas-access-token': 'webhook-secret' });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:339: }, { 'asaas-access-token': 'webhook-secret' });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:347: const ignored = await api('POST', '/api/webhook/asaas', { event: 'PAYMENT_CREATED', payment: { id: 'pay_test_456', externalReference: order.id } }, { 'asaas-access-token': 'webhook-secret' });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:418: // 12. Vídeos: lista vazia, senha obrigatória, validação de links/título/descrição e salvar/listar
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:422: const videoSemSenha = await api('POST', '/api/videos', { videos: ['https://youtu.be/dQw4w9WgXcQ'] });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:423: assert.equal(videoSemSenha.status, 401);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:424: const videoSenhaErrada = await api('POST', '/api/videos', { videos: ['https://youtu.be/dQw4w9WgXcQ'] }, { 'x-admin-token': 'errada' });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:425: assert.equal(videoSenhaErrada.status, 401);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:426: const adminVideos = { 'x-admin-token': 'videos-admin-secret' };
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:480: step('vídeos: exige senha, valida link/título/descrição, salva data e edita sem duplicar');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:482: // 13. Fotos da galeria: leitura pública, senha para salvar, validação e limite
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:483: const adminToken = { 'x-admin-token': 'videos-admin-secret' };
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:488: assert.equal((await api('POST', '/api/photos', { photos: [{ url: 'https://exemplo.com/foto.jpg' }] }, { 'x-admin-token': 'errada' })).status, 401);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:492: const photoInvalida = await api('POST', '/api/photos', { photos: [{ url: invalid }] }, adminToken);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:495: const tituloFotoLongo = await api('POST', '/api/photos', { photos: [{ url: tinyPng, titulo: 'x'.repeat(121) }] }, adminToken);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:498: const descricaoFotoLonga = await api('POST', '/api/photos', { photos: [{ url: tinyPng, descricao: 'x'.repeat(301) }] }, adminToken);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:503: }, adminToken);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:514: const photosSaved = await api('POST', '/api/photos', { photos: photosToSave }, adminToken);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:539: step('fotos: leitura pública, senha para salvar, título/descrição validados, legenda antiga aceita, grupo da mesma descrição preservado, limite de 12 e deduplicação');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:542: const clienteAdminSemSenha = await api('GET', '/api/customers');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:543: assert.equal(clienteAdminSemSenha.status, 401);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:544: const clienteAdminSenhaErrada = await api('GET', '/api/customers', undefined, { 'x-admin-token': 'errada' });
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:545: assert.equal(clienteAdminSenhaErrada.status, 401);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:550: assert.equal(Object.hasOwn(compradorCompletaCadastro.data.customer, 'senha'), false, 'backend nunca deve guardar senha');
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:567: const clientesAdmin = await api('GET', '/api/customers', undefined, adminToken);
+D:\projeto Daggo 0.0.1\backend\test-flow.mjs:599: step('painel admin: compradores e cadastros na lista de clientes, dados completos/pedidos e acesso só com senha');
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:41: ['/admin.js', 'javascript', 'x-admin-token'],
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:107: // 6. Webhook rejeita token ausente/errado
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:114: assert.equal((await webhook({ 'asaas-access-token': 'token-errado' })).status, 401);
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:115: step('webhook do Asaas rejeita token ausente ou errado');
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:120: headers: { Origin: 'https://exemplo.com', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type, x-admin-token' }
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:125: assert.ok(allowHeaders.includes('content-type') && allowHeaders.includes('x-admin-token'), 'CORS deve permitir Content-Type e x-admin-token');
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:128: // 8. Vídeos: leitura liberada, gravação protegida por senha e links validados
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:143: assert.equal((await saveVideo({ videos: ['https://youtu.be/dQw4w9WgXcQ'] }, { 'x-admin-token': 'senha-errada' })).status, 401);
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:144: assert.equal((await saveVideo({ videos: ['https://exemplo.com/pagina'] }, { 'x-admin-token': 'senha-errada' })).status, 401);
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:145: step('vídeos: leitura liberada e gravação protegida por senha de administrador');
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:147: // 9. Fotos e clientes: leitura pública de fotos, cadastro validado e lista admin protegida por senha
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:163: assert.equal((await photoSave({ 'x-admin-token': 'senha-errada' })).status, 401);
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:165: assert.equal((await get('/api/customers', { headers: { 'x-admin-token': 'senha-errada' } })).status, 401);
+D:\projeto Daggo 0.0.1\backend\test-server.mjs:173: step('fotos e clientes: leitura pública de fotos, cadastro validado e lista de clientes protegida por senha');

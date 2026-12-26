@@ -1,0 +1,11 @@
+﻿node_modules/
+desktop/node_modules/
+desktop/dist/
+.env
+backend/.env
+backend/data/
+videos/
+*.log
+.DS_Store
+Thumbs.db
+print-atualizacao.png

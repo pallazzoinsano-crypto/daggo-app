@@ -1,0 +1,85 @@
+{
+  "name": "daggo-erp-desktop",
+  "version": "1.0.2",
+  "private": true,
+  "description": "Aplicativo desktop (PC) da Daggo Química - servidor + ERP, PDV e Entregador.",
+  "author": "Daggo Química",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "start:server": "node ../backend/server.mjs",
+    "pack": "electron-builder --win --dir --publish never",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.0.0"
+  },
+  "allowScripts": {
+    "electron@31.0.0": true,
+    "electron@45.8.2": true,
+    "electron-winstaller@5.4.0": true
+  },
+  "build": {
+    "appId": "br.com.daggoquimica.erp",
+    "productName": "Daggo ERP",
+    "asar": true,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../",
+        "to": "daggo-app",
+        "filter": [
+          "**/*",
+          "!desktop/**",
+          "!backend/data/**",
+          "!backend/test-*.mjs",
+          "!backend/dev-mocks.mjs",
+          "!.env",
+          "!.env.*",
+          "!**/node_modules/**",
+          "!**/dist/**",
+          "!**/.git/**",
+          "!**/*.zip",
+          "!**/*.rar",
+          "!**/*.log",
+          "!relatorio-daggo.txt",
+          "!gerar-relatorio.bat",
+          "!gerar-relatorio.ps1",
+          "!gerar-codigo-leve.bat",
+          "!gerar-codigo-leve.ps1",
+          "!LEIA-ME.txt"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Daggo-ERP-Setup-${version}.${ext}",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Daggo ERP",
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "icon.ico",
+      "uninstallerIcon": "icon.ico"
+    }
+  }
+}

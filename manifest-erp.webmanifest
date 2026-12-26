@@ -1,0 +1,32 @@
+{
+  "name": "Daggo ERP",
+  "short_name": "ERP",
+  "id": "/erp.html",
+  "start_url": "/erp.html",
+  "scope": "/erp.html",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#b3260a",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/icons/daggo-orange-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/daggo-orange-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/daggo-orange-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

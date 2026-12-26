@@ -1,0 +1,118 @@
+/* Daggo IA - assistente flutuante compartilhado (ERP, PDV e Entregas) */
+.dgia-root {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 145;
+  font-family: 'DM Sans', 'Segoe UI', system-ui, sans-serif;
+  color: #241c19;
+}
+.dgia-root[hidden] { display: none !important; }
+.dgia-fab[hidden] { display: none !important; }
+.dgia-fab {
+  width: 56px;
+  height: 56px;
+  border: 0;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #b3260a 0%, #e64a0f 68%, #f26a1b 100%);
+  box-shadow: 0 8px 22px rgba(110, 18, 2, .32), 0 0 0 1px rgba(255, 255, 255, .25) inset;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform .15s, box-shadow .15s;
+}
+.dgia-fab:hover { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(110, 18, 2, .38); }
+.dgia-fab:active { transform: scale(.96); }
+.dgia-fab img { width: 36px; height: 36px; display: block; pointer-events: none; }
+.dgia-fab-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #15803d;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  border: 2px solid #fff;
+}
+.dgia-panel {
+  width: min(390px, calc(100vw - 24px));
+  height: min(560px, calc(100dvh - 120px));
+  margin-bottom: 12px;
+  background: #fff;
+  border: 1px solid #eadfda;
+  border-radius: 20px;
+  box-shadow: 0 18px 50px rgba(60, 20, 5, .26);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: dgiaIn .18s ease-out;
+}
+.dgia-panel[hidden] { display: none !important; }
+@keyframes dgiaIn { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
+.dgia-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 10px 12px 14px;
+  background: linear-gradient(135deg, #b3260a 0%, #e64a0f 68%, #f26a1b 100%);
+  color: #fff;
+  flex: none;
+}
+.dgia-head img { width: 34px; height: 34px; border-radius: 10px; background: rgba(255, 255, 255, .18); padding: 2px; flex: none; }
+.dgia-head strong { display: block; font-family: 'Sora', 'DM Sans', sans-serif; font-size: 15px; font-weight: 800; line-height: 1.15; }
+.dgia-head small { font-size: 11px; opacity: .88; }
+.dgia-close { margin-left: auto; width: 32px; height: 32px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, .14); color: #fff; font-size: 20px; line-height: 1; cursor: pointer; display: grid; place-items: center; flex: none; }
+.dgia-close:hover { background: rgba(255, 255, 255, .26); }
+.dgia-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px; background: #faf6f3; display: flex; flex-direction: column; gap: 10px; }
+.dgia-msg { max-width: 90%; padding: 10px 12px; border-radius: 14px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.dgia-msg.user { align-self: flex-end; background: #b3260a; color: #fff; border-bottom-right-radius: 4px; }
+.dgia-msg.bot { align-self: flex-start; background: #fff; color: #241c19; border: 1px solid #eadfda; border-bottom-left-radius: 4px; }
+.dgia-msg p { margin: 0 0 6px; }
+.dgia-msg p:last-child { margin-bottom: 0; }
+.dgia-msg strong { font-weight: 700; }
+.dgia-msg code { background: #fff1e8; padding: 1px 4px; border-radius: 4px; font-size: 12px; }
+.dgia-msg .dgia-note-text { display: block; margin-top: 8px; font-size: 11px; color: #b45309; background: #fef3c7; border-radius: 8px; padding: 6px 8px; }
+.dgia-blocks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+.dgia-block { background: #fff6f0; border: 1px solid #f3d4c4; border-radius: 10px; padding: 7px 9px; min-width: 0; }
+.dgia-block span { display: block; font-size: 9.5px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; color: #7d706a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dgia-block strong { display: block; font-size: 14px; color: #b3260a; font-family: 'Sora', 'DM Sans', sans-serif; }
+.dgia-block small { display: block; font-size: 10.5px; color: #7d706a; }
+.dgia-actions, .dgia-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.dgia-action, .dgia-chip {
+  border: 1px solid #f3d4c4;
+  background: #fff1e8;
+  color: #b3260a;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+}
+.dgia-action:hover, .dgia-chip:hover { background: #ffe3d3; }
+.dgia-chip { background: #fff; border-color: #eadfda; color: #5d4d45; font-weight: 600; }
+.dgia-dots { display: inline-flex; gap: 4px; align-items: center; padding: 4px 2px; }
+.dgia-dots i { width: 6px; height: 6px; border-radius: 50%; background: #e64a0f; animation: dgiaBlink 1s infinite; }
+.dgia-dots i:nth-child(2) { animation-delay: .15s; }
+.dgia-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes dgiaBlink { 0%, 60%, 100% { opacity: .3; } 30% { opacity: 1; } }
+.dgia-foot { display: flex; gap: 6px; padding: 10px; background: #fff; border-top: 1px solid #eadfda; flex: none; }
+.dgia-input { flex: 1; min-width: 0; height: 38px; border: 1px solid #eadfda; border-radius: 11px; padding: 0 11px; font-size: 13px; outline: none; background: #fff; }
+.dgia-input:focus { border-color: #e64a0f; box-shadow: 0 0 0 3px rgba(230, 74, 15, .12); }
+.dgia-send { width: 38px; height: 38px; border: 0; border-radius: 11px; background: linear-gradient(135deg, #b3260a, #e64a0f); color: #fff; font-size: 18px; cursor: pointer; display: grid; place-items: center; flex: none; }
+.dgia-send:disabled { background: #d8ccc5; cursor: not-allowed; }
+.dgia-note { font-size: 10px; color: #9a8b83; text-align: center; padding: 0 10px 8px; background: #fff; flex: none; }
+body[data-dgia-app="pdv"] .dgia-root,
+body[data-dgia-app="entregador"] .dgia-root { right: 12px; bottom: calc(84px + env(safe-area-inset-bottom)); }
+@media (max-width: 600px) {
+  body[data-dgia-app="pdv"] .dgia-panel,
+  body[data-dgia-app="entregador"] .dgia-panel { position: fixed; left: 8px; right: 8px; bottom: calc(148px + env(safe-area-inset-bottom)); width: auto; height: min(58dvh, 480px); margin: 0; }
+  .dgia-panel { position: fixed; left: 8px; right: 8px; bottom: 84px; width: auto; height: min(62dvh, 520px); margin: 0; }
+}
+@media print { .dgia-root { display: none !important; } }

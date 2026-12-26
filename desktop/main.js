@@ -1,0 +1,214 @@
+const { app, BrowserWindow, dialog, shell } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+const http = require('http');
+
+app.setName('Daggo ERP');
+
+const PORT = process.env.PORT || '3000';
+let serverProcess = null;
+let mainWindow = null;
+
+// Uma única instância evita dois servidores tentando usar a mesma porta.
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+}
+
+function projectRoot() {
+  // Instalado: os arquivos do sistema ficam em resources/daggo-app.
+  // Desenvolvimento (npm start em desktop): a raiz é a pasta pai de desktop.
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'daggo-app')
+    : path.resolve(__dirname, '..');
+}
+
+function parseEnvFile(envPath) {
+  const values = {};
+  let text;
+  try {
+    text = fs.readFileSync(envPath, 'utf8');
+  } catch {
+    return values;
+  }
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const normalized = line.startsWith('export ') ? line.slice(7).trim() : line;
+    const equals = normalized.indexOf('=');
+    if (equals <= 0) continue;
+    const key = normalized.slice(0, equals).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    let value = normalized.slice(equals + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    values[key] = value;
+  }
+  return values;
+}
+
+function prepareRuntime() {
+  const root = projectRoot();
+  const userData = app.getPath('userData');
+  const dataDir = path.join(userData, 'data');
+  const envFile = app.isPackaged
+    ? path.join(userData, '.env')
+    : path.join(root, '.env');
+
+  fs.mkdirSync(userData, { recursive: true });
+  if (app.isPackaged) fs.mkdirSync(dataDir, { recursive: true });
+
+  const fileEnv = parseEnvFile(envFile);
+  const env = {
+    ...fileEnv,
+    ...process.env,
+    PORT,
+    ELECTRON_RUN_AS_NODE: '1',
+    DAGGO_ENV_FILE: envFile
+  };
+
+  if (app.isPackaged) {
+    // Dados graváveis ficam fora da pasta instalada. Atualizar ou reinstalar
+    // o programa não apaga esta pasta.
+    env.DAGGO_DATA_DIR = dataDir;
+    env.ORDERS_FILE = path.join(dataDir, 'orders.json');
+    env.VIDEOS_FILE = path.join(dataDir, 'videos.json');
+    env.PHOTOS_FILE = path.join(dataDir, 'photos.json');
+    env.CUSTOMERS_FILE = path.join(dataDir, 'customers.json');
+    env.SALES_FILE = path.join(dataDir, 'sales.json');
+    env.PRODUCTS_FILE = path.join(dataDir, 'products.json');
+    env.FINANCE_FILE = path.join(dataDir, 'finance.json');
+    env.ERP_FILE = path.join(dataDir, 'erp.json');
+  }
+
+  return { root, userData, dataDir, envFile, env, envExists: fs.existsSync(envFile) };
+}
+
+function writeConfigurationNote(runtime) {
+  if (!app.isPackaged) return;
+  const notePath = path.join(runtime.userData, 'CONFIGURACAO.txt');
+  const text = [
+    'Daggo ERP - configuracao local',
+    '',
+    `Pasta de dados: ${runtime.dataDir}`,
+    `Arquivo de configuracao esperado: ${runtime.envFile}`,
+    '',
+    'O arquivo .env nao vai dentro do instalador.',
+    'Se voce ja usa o Daggo no PC de teste, copie o .env atual para o caminho acima.',
+    'Nao envie esse arquivo para ninguem: ele pode conter senhas e tokens.',
+    'Sem o .env, o programa abre, mas integracoes e o token administrativo podem nao funcionar.',
+    ''
+  ].join('\r\n');
+  try { fs.writeFileSync(notePath, text, 'utf8'); } catch {}
+}
+
+function startServer(runtime) {
+  const serverPath = path.join(runtime.root, 'backend', 'server.mjs');
+
+  // Usa o Node embutido no Electron. Assim, o computador que instalar o ERP
+  // não precisa ter Node.js instalado separadamente.
+  serverProcess = spawn(process.execPath, [serverPath], {
+    cwd: path.join(runtime.root, 'backend'),
+    env: runtime.env,
+    stdio: 'inherit',
+    shell: false
+  });
+
+  serverProcess.on('error', (err) => {
+    console.error('[desktop] falha ao iniciar servidor:', err.message);
+  });
+  serverProcess.on('exit', (code) => {
+    console.log('[desktop] servidor encerrou:', code);
+  });
+}
+
+function waitForServer(url, timeoutMs = 20000) {
+  const start = Date.now();
+  return new Promise((resolve, reject) => {
+    const tick = () => {
+      const req = http.get(url, (res) => {
+        res.resume();
+        if (res.statusCode >= 200 && res.statusCode < 500) return resolve();
+        retry();
+      });
+      const retry = () => {
+        if (Date.now() - start > timeoutMs) {
+          return reject(new Error('Servidor não respondeu a tempo.'));
+        }
+        setTimeout(tick, 400);
+      };
+      req.on('error', retry);
+      req.setTimeout(2000, () => req.destroy());
+    };
+    tick();
+  });
+}
+
+async function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1360,
+    height: 860,
+    minWidth: 1024,
+    minHeight: 700,
+    autoHideMenuBar: true,
+    title: 'Daggo ERP',
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
+  await mainWindow.loadURL(`http://localhost:${PORT}/erp.html`);
+}
+
+if (gotSingleInstanceLock) {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  });
+
+  app.whenReady().then(async () => {
+    const runtime = prepareRuntime();
+    writeConfigurationNote(runtime);
+
+    if (app.isPackaged && !runtime.envExists) {
+      console.warn(`[desktop] .env não encontrado em ${runtime.envFile}. O ERP abrirá sem as configurações/integrações desse arquivo.`);
+    }
+
+    startServer(runtime);
+    try {
+      await waitForServer(`http://localhost:${PORT}/api/health`);
+    } catch (err) {
+      console.error('[desktop]', err.message);
+      dialog.showErrorBox(
+        'Daggo ERP',
+        'O servidor interno não iniciou. Feche o programa, confira se nenhum outro Daggo/ERP está aberto usando a porta 3000 e tente novamente.'
+      );
+    }
+    await createWindow();
+
+    app.on('activate', async () => {
+      if (BrowserWindow.getAllWindows().length === 0) await createWindow();
+    });
+  });
+}
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('before-quit', () => {
+  if (serverProcess && !serverProcess.killed) {
+    try { serverProcess.kill(); } catch {}
+  }
+});

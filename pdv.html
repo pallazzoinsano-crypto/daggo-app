@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#b3260a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Daggo PDV">
+  <title>Daggo PDV | Daggo Química</title>
+  <meta name="description" content="Daggo PDV — frente de caixa para celular e computador, com catálogo, carrinho, pagamento dividido, vendas offline e NFC-e (registro local).">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest-pdv.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/daggo-orange-apple-180.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="pdv.css?v=34">
+  <link rel="stylesheet" href="ia.css?v=20">
+</head>
+<body>
+  <!-- ================= LOGIN (vendedor / administrador) ================= -->
+  <section class="login-gate" id="loginGate" aria-label="Entrar no Daggo PDV" hidden>
+    <div class="login-glow" aria-hidden="true"></div>
+    <div class="login-card">
+      <div class="login-brand">
+        <span class="login-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none"><path d="M4 7h10v8H4z" stroke="currentColor" stroke-width="1.8"/><path d="M14 10h3.6l2.4 3v2h-6v-5z" stroke="currentColor" stroke-width="1.8"/><circle cx="8" cy="17.2" r="1.7" stroke="currentColor" stroke-width="1.6"/><circle cx="16.6" cy="17.2" r="1.7" stroke="currentColor" stroke-width="1.6"/></svg>
+        </span>
+        <div>
+          <strong>Daggo <span>PDV</span></strong>
+          <small>App de vendas</small>
+        </div>
+      </div>
+      <h1>Entre para vender</h1>
+      <p class="login-sub">Digite seu código de vendedor para registrar vendas com o seu nome. O código é gerado no ERP ao cadastrar o vendedor.</p>
+      <form id="sellerLoginForm" novalidate>
+        <label for="sellerLoginCode">Código do vendedor</label>
+        <div class="login-field">
+          <span class="mi">badge</span>
+          <input id="sellerLoginCode" type="password" placeholder="Digite seu código" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+          <button type="button" id="sellerLoginToggle" aria-label="Mostrar ou ocultar código"><span class="mi">visibility</span></button>
+        </div>
+        <div class="login-error" id="sellerLoginError" role="alert" hidden></div>
+        <button class="btn primary big" id="sellerLoginBtn" type="submit"><span class="mi">login</span><span>Entrar</span></button>
+      </form>
+      <button class="login-link" id="btnAdminLoginToggle" type="button"><span class="mi">admin_panel_settings</span> Entrar como administrador</button>
+      <form id="adminLoginForm" class="admin-login" hidden novalidate>
+        <label for="adminLoginToken">Token de administração</label>
+        <div class="login-field">
+          <span class="mi">key</span>
+          <input id="adminLoginToken" type="password" placeholder="Token do servidor" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button type="button" id="adminLoginToggle" aria-label="Mostrar ou ocultar token"><span class="mi">visibility</span></button>
+        </div>
+        <div class="login-error" id="adminLoginError" role="alert" hidden></div>
+        <button class="btn ghost" id="adminLoginBtn" type="submit"><span class="mi">login</span> Entrar como administrador</button>
+      </form>
+      <div class="login-help">
+        <span class="mi">info</span>
+        <p>Cadastros em <strong>ERP → Pessoas → Equipe → Vendedor</strong>. O administrador entra com o token <code>VIDEOS_ADMIN_TOKEN</code> do servidor.</p>
+      </div>
+    </div>
+    <p class="login-foot">Daggo Química · PDV</p>
+  </section>
+
+  <div class="app" id="app" data-screen="home">
+    <!-- ================= TOPBAR ================= -->
+    <header class="topbar">
+      <button class="tb-btn" id="btnMenu" type="button" aria-label="Abrir menu"><span class="mi">menu</span></button>
+      <div class="tb-brand" id="topbarTitle">
+        <span class="tb-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none"><path d="M4 7h10v8H4z" stroke="currentColor" stroke-width="1.8"/><path d="M14 10h3.6l2.4 3v2h-6v-5z" stroke="currentColor" stroke-width="1.8"/><circle cx="8" cy="17.2" r="1.7" stroke="currentColor" stroke-width="1.6"/><circle cx="16.6" cy="17.2" r="1.7" stroke="currentColor" stroke-width="1.6"/></svg>
+        </span>
+        <span class="tb-name">DAGGO <small>PDV</small></span>
+      </div>
+      <div class="tb-actions">
+        <span class="net-pill" id="netPill" title="Conexão com o servidor"><span class="mi">wifi</span><span class="net-txt">Online</span></span>
+        <button class="tb-btn" id="btnManualTop" type="button" title="Adicionar item manual" aria-label="Adicionar item manual"><span class="mi">add_box</span></button>
+        <button class="tb-btn" id="btnConfigTop" type="button" title="Configurações" aria-label="Configurações"><span class="mi">settings</span></button>
+      </div>
+    </header>
+
+    <main class="screens">
+      <!-- ================= HOME ================= -->
+      <section class="screen active" id="screen-home" aria-label="Catálogo">
+        <div class="search-bar">
+          <span class="mi search-ico">search</span>
+          <input id="searchInput" type="search" placeholder="Buscar produto" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Buscar produto">
+          <button class="search-cam" id="btnScan" type="button" title="Ler código de barras" aria-label="Ler código de barras"><span class="mi">qr_code_scanner</span></button>
+        </div>
+        <div class="view-bar">
+          <div class="select-wrap">
+            <span class="mi">grid_view</span>
+            <select id="viewMode" class="view-select" aria-label="Visualização">
+              <option value="3">3 Colunas</option>
+              <option value="2">2 Colunas</option>
+              <option value="1">Lista</option>
+            </select>
+            <span class="mi caret">expand_more</span>
+          </div>
+          <span class="count-note" id="homeCount"></span>
+        </div>
+        <div id="homeContent" class="home-content"></div>
+      </section>
+
+      <!-- ================= CATEGORY ================= -->
+      <section class="screen" id="screen-category" aria-label="Produtos do grupo">
+        <div class="screen-bar">
+          <button class="tb-btn dark" id="btnCatBack" type="button" aria-label="Voltar"><span class="mi">arrow_back</span></button>
+          <h1 id="categoryTitle">Produtos</h1>
+          <button class="tb-btn dark" id="btnCatClose" type="button" aria-label="Fechar grupo"><span class="mi">close</span></button>
+        </div>
+        <div class="search-bar">
+          <span class="mi search-ico">search</span>
+          <input id="catSearchInput" type="search" placeholder="Buscar produto" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Buscar produto no grupo">
+          <button class="search-cam" id="btnScanCat" type="button" title="Ler código de barras" aria-label="Ler código de barras"><span class="mi">qr_code_scanner</span></button>
+        </div>
+        <div class="view-bar">
+          <div class="select-wrap">
+            <span class="mi">grid_view</span>
+            <select id="viewModeCat" class="view-select" aria-label="Visualização">
+              <option value="3">3 Colunas</option>
+              <option value="2">2 Colunas</option>
+              <option value="1">Lista</option>
+            </select>
+            <span class="mi caret">expand_more</span>
+          </div>
+          <span class="count-note" id="catCount"></span>
+        </div>
+        <div id="catContent" class="cat-content"></div>
+      </section>
+
+      <!-- ================= PAYMENT ================= -->
+      <section class="screen" id="screen-payment" aria-label="Pagamento">
+        <div class="screen-bar">
+          <button class="tb-btn dark" id="btnPayBack" type="button" aria-label="Voltar ao pedido"><span class="mi">arrow_back</span></button>
+          <h1>Pagamento</h1>
+          <span class="bar-spacer"></span>
+        </div>
+        <div class="pay-wrap">
+          <div class="pay-summary" id="paySummary"></div>
+          <div class="pay-methods" id="payMethods"></div>
+        </div>
+        <div class="pay-foot" id="payFoot">
+          <div class="pay-totals" id="payTotals"></div>
+          <button class="btn-confirm" id="btnConfirmPay" type="button" disabled>Confirmar pagamento</button>
+        </div>
+      </section>
+
+      <!-- ================= SUCCESS ================= -->
+      <section class="screen" id="screen-success" aria-label="Venda concluída">
+        <div id="successContent" class="success-content"></div>
+      </section>
+
+      <!-- ================= SALES ================= -->
+      <section class="screen" id="screen-sales" aria-label="Vendas do dia">
+        <div class="screen-bar">
+          <button class="tb-btn dark" id="btnSalesBack" type="button" aria-label="Voltar"><span class="mi">arrow_back</span></button>
+          <h1>Vendas do dia</h1>
+          <span class="bar-spacer"></span>
+        </div>
+        <div class="sales-wrap">
+          <div class="date-row">
+            <input type="date" id="salesDate" class="input" aria-label="Data das vendas">
+            <button class="btn-soft" id="btnSalesToday" type="button">Hoje</button>
+            <button class="btn-soft" id="btnSyncPending" type="button"><span class="mi">sync</span> Sincronizar</button>
+          </div>
+          <div id="salesKpis" class="kpi-grid"></div>
+          <div id="pendingBox"></div>
+          <div id="salesList" class="sale-list"></div>
+        </div>
+      </section>
+
+      <!-- ================= CASH CLOSING ================= -->
+      
+    </main>
+
+    <!-- ================= CART FAB BAR ================= -->
+    <div class="cart-fab-wrap" id="cartFabWrap">
+      <button class="cart-fab" id="cartFab" type="button" aria-label="Abrir carrinho e cobrar">
+        <span class="cart-fab-ico"><span class="mi">shopping_cart</span><span class="cart-badge" id="cartBadge">0</span></span>
+        <span class="cart-fab-txt"><small id="cartFabCount">0 itens</small><strong id="cartFabTotal">R$ 0,00</strong></span>
+        <span class="cart-fab-btn">Cobrar <span class="mi">arrow_forward</span></span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ================= DRAWER MENU ================= -->
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="drawer" id="drawer" aria-hidden="true" aria-label="Menu do PDV">
+    <div class="drawer-head">
+      <div class="drawer-logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none"><path d="M4 7h10v8H4z" stroke="currentColor" stroke-width="1.8"/><path d="M14 10h3.6l2.4 3v2h-6v-5z" stroke="currentColor" stroke-width="1.8"/><circle cx="8" cy="17.2" r="1.7" stroke="currentColor" stroke-width="1.6"/><circle cx="16.6" cy="17.2" r="1.7" stroke="currentColor" stroke-width="1.6"/></svg>
+      </div>
+      <div class="drawer-title"><strong>Daggo PDV</strong><small id="drawerCompany">Daggo Química</small></div>
+      <button class="tb-btn dark" id="btnCloseDrawer" type="button" aria-label="Fechar menu"><span class="mi">close</span></button>
+    </div>
+    <nav class="drawer-nav">
+      <button type="button" data-nav="home"><span class="mi">storefront</span><span>Início / Vender</span></button>
+      <button type="button" data-nav="sales"><span class="mi">receipt_long</span><span>Vendas do dia</span></button>
+      
+      <button type="button" data-nav="pending"><span class="mi">cloud_upload</span><span>Vendas pendentes</span><em id="pendingCount">0</em></button>
+      <button type="button" data-nav="sync"><span class="mi">sync</span><span>Sincronizar catálogo</span></button>
+      <button type="button" data-nav="config"><span class="mi">settings</span><span>Configurações</span></button>
+    </nav>
+    <div class="drawer-foot" id="drawerFoot">
+      <div class="drawer-update" style="padding:12px;border-top:1px solid rgba(255,255,255,.08)">
+        <div style="display:flex;gap:10px;align-items:flex-start">
+          <span class="mi" style="color:#f07a2c;font-size:20px;line-height:1.2">system_update</span>
+          <div style="min-width:0">
+            <strong style="display:block;font-size:13px;color:#f3f3f3">Atualiza??es</strong>
+            <small id="updateStatus" style="display:block;color:#bdbdbd;margin-top:2px;line-height:1.3">Verificando...</small>
+          </div>
+        </div>
+        <button class="btn sm ghost" id="btnAppUpdate" type="button" style="width:100%;justify-content:center;margin-top:10px">
+          <span class="mi">download</span><span id="btnAppUpdateLabel">Atualizar agora</span>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ================= CART SHEET ================= -->
+  <div class="overlay" id="cartOverlay" aria-hidden="true">
+    <div class="overlay-backdrop" data-close-cart></div>
+    <div class="cart-sheet" role="dialog" aria-modal="true" aria-label="Pedido">
+      <div class="sheet-head">
+        <h2><span class="mi">shopping_cart</span> Pedido <span class="pill" id="cartItemCount">0</span></h2>
+        <div class="sheet-head-actions">
+          <button class="btn-soft" id="btnManualCart" type="button" title="Adicionar item manual"><span class="mi">add_box</span><span class="bt-label">Item manual</span></button>
+          <button class="btn-soft danger" id="btnClearCart" type="button" title="Limpar pedido" aria-label="Limpar pedido"><span class="mi">delete_sweep</span></button>
+          <button class="tb-btn dark" type="button" data-close-cart aria-label="Fechar pedido"><span class="mi">close</span></button>
+        </div>
+      </div>
+      <div class="cart-body">
+        <button class="customer-btn" id="btnCustomer" type="button">
+          <span class="cust-ico mi">person</span>
+          <span class="cust-txt"><small>Cliente</small><strong id="customerLabel">Consumidor final</strong><em id="customerSub">Toque para identificar o cliente</em></span>
+          <span class="mi">chevron_right</span>
+        </button>
+        <div class="cart-items" id="cartItems"></div>
+        <button class="btn-soft btn-add-more" type="button" data-close-cart id="btnAddMoreItems"><span class="mi">add_shopping_cart</span><span>Adicionar mais itens</span></button>
+        <div class="form-grid">
+          <div class="field">
+            <label for="sellerSelect">Vendedor</label>
+            <select id="sellerSelect" class="input"></select>
+          </div>
+          <div class="field">
+            <label for="priceTableSelect">Tabela de preços</label>
+            <select id="priceTableSelect" class="input"></select>
+          </div>
+          <div class="field">
+            <label for="discountInput">Desconto (R$)</label>
+            <input id="discountInput" class="input" type="number" min="0" step="0.01" value="0" inputmode="decimal" placeholder="0,00">
+          </div>
+          <div class="field">
+            <label for="freightInput">Frete (R$)</label>
+            <input id="freightInput" class="input" type="number" min="0" step="0.01" value="0" inputmode="decimal" placeholder="0,00">
+          </div>
+          <div class="field span2">
+            <label for="saleNote">Observação</label>
+            <input id="saleNote" class="input" type="text" placeholder="Observação da venda (opcional)" autocomplete="off" maxlength="500">
+          </div>
+        </div>
+      </div>
+      <div class="cart-foot">
+        <div class="totals">
+          <div><span>Subtotal</span><strong id="subtotalValue">R$ 0,00</strong></div>
+          <div id="discountLine"><span>Desconto</span><strong id="discountValue">- R$ 0,00</strong></div>
+          <div id="freightLine"><span>Frete</span><strong id="freightValue">R$ 0,00</strong></div>
+          <div class="grand"><span>Total</span><strong id="totalValue">R$ 0,00</strong></div>
+        </div>
+        <button class="btn-charge" id="btnCharge" type="button" disabled><span class="mi">point_of_sale</span> Cobrar <strong id="btnChargeTotal">R$ 0,00</strong></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: PAYMENT DETAIL ================= -->
+  <div class="modal" id="payDetailModal" aria-hidden="true">
+    <div class="modal-backdrop" id="pdBackdrop"></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="pdTitle">
+      <div class="modal-head">
+        <h3 id="pdTitle">Pagamento</h3>
+        <button class="icon-btn" id="pdClose" type="button" aria-label="Fechar"><span class="mi">close</span></button>
+      </div>
+      <div class="modal-body" id="pdBody"></div>
+      <div class="modal-foot">
+        <button class="btn-ghost" id="pdCancel" type="button">Cancelar</button>
+        <button class="btn-primary" id="pdConfirm" type="button">Adicionar pagamento</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: CUSTOMER ================= -->
+  <div class="modal" id="customerModal" aria-hidden="true">
+    <div class="modal-backdrop" id="custBackdrop"></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="custTitle">
+      <div class="modal-head">
+        <h3 id="custTitle">Cliente da venda</h3>
+        <button class="icon-btn" id="btnCustClose" type="button" aria-label="Fechar"><span class="mi">close</span></button>
+      </div>
+      <div class="modal-body">
+        <div class="search-bar inner">
+          <span class="mi search-ico">search</span>
+          <input id="custSearch" type="search" placeholder="Buscar cliente cadastrado" autocomplete="off" aria-label="Buscar cliente">
+        </div>
+        <div class="cust-list" id="custList"></div>
+        <div class="cust-form">
+          <p class="section-label"><span class="mi">person_add</span> Cliente rápido</p>
+          <div class="form-grid">
+            <div class="field"><label for="custName">Nome</label><input id="custName" class="input" type="text" placeholder="Nome do cliente" autocomplete="off" maxlength="120"></div>
+            <div class="field"><label for="custPhone">Telefone / WhatsApp</label><input id="custPhone" class="input" type="tel" placeholder="(00) 00000-0000" autocomplete="off" inputmode="tel"></div>
+          </div>
+          <p class="feedback" id="custFeedback" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+      <div class="modal-foot wrap">
+        <button class="btn-ghost" id="btnCustClear" type="button">Consumidor final</button>
+        <button class="btn-ghost" id="btnCustApply" type="button">Usar só nesta venda</button>
+        <button class="btn-primary" id="btnCustSave" type="button">Salvar e usar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: MANUAL ITEM ================= -->
+  <div class="modal" id="manualModal" aria-hidden="true">
+    <div class="modal-backdrop" id="manualBackdrop"></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="manualTitle">
+      <div class="modal-head">
+        <h3 id="manualTitle">Adicionar item manual</h3>
+        <button class="icon-btn" id="btnCloseManual" type="button" aria-label="Fechar"><span class="mi">close</span></button>
+      </div>
+      <div class="modal-body">
+        <div class="field"><label for="manualName">Nome do produto</label><input id="manualName" class="input" type="text" placeholder="Ex.: Produto avulso" autocomplete="off" maxlength="120"></div>
+        <div class="form-grid">
+          <div class="field"><label for="manualQty">Quantidade</label><input id="manualQty" class="input" type="number" min="0.001" step="0.001" value="1" inputmode="decimal"></div>
+          <div class="field"><label for="manualPrice">Preço unitário (R$)</label><input id="manualPrice" class="input" type="number" min="0" step="0.01" placeholder="0,00" inputmode="decimal"></div>
+        </div>
+        <p class="hint-inline"><span class="mi">info</span> Itens manuais não baixam estoque do ERP e entram no recibo sem código.</p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-ghost" id="btnCancelManual" type="button">Cancelar</button>
+        <button class="btn-primary" id="btnAddManual" type="button">Adicionar ao pedido</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: RECEIPT ================= -->
+  <div class="modal" id="receiptModal" aria-hidden="true">
+    <div class="modal-backdrop" id="receiptBackdrop"></div>
+    <div class="modal-card receipt-card" role="dialog" aria-modal="true" aria-labelledby="receiptTitle">
+      <div class="modal-head no-print">
+        <h3 id="receiptTitle">Pedido</h3>
+        <button class="icon-btn" id="btnCloseReceipt" type="button" aria-label="Fechar"><span class="mi">close</span></button>
+      </div>
+      <div class="modal-body">
+        <div class="receipt" id="receiptArea"></div>
+      </div>
+      <div class="modal-foot no-print">
+        <button class="btn-ghost" id="btnCloseReceiptFoot" type="button">Fechar</button>
+        <button class="btn-primary" id="btnPrintReceipt" type="button"><span class="mi">print</span> Imprimir</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: CONFIG ================= -->
+  <div class="modal" id="configModal" aria-hidden="true">
+    <div class="modal-backdrop" id="configBackdrop"></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="configTitle">
+      <div class="modal-head">
+        <h3 id="configTitle">Configurações do PDV</h3>
+        <button class="icon-btn" id="btnCloseConfig" type="button" aria-label="Fechar"><span class="mi">close</span></button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="tokenInput">Acesso administrativo (token)</label>
+          <input id="tokenInput" class="input" type="password" placeholder="Cole o token do servidor" autocomplete="off">
+          <p class="hint-inline"><span class="mi">info</span> É o mesmo <code>VIDEOS_ADMIN_TOKEN</code> do servidor no PC. Vendedores entram com o código próprio na tela inicial; o token é opcional para quem usa como administrador.</p>
+        </div>
+        <div class="config-info" id="configInfo"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-ghost" id="btnClearToken" type="button">Sair / trocar acesso</button>
+        <button class="btn-primary" id="btnSaveToken" type="button">Salvar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: SCANNER ================= -->
+  <div class="modal" id="scanModal" aria-hidden="true">
+    <div class="modal-backdrop" id="scanBackdrop"></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="scanTitle">
+      <div class="modal-head">
+        <h3 id="scanTitle">Ler código de barras</h3>
+        <button class="icon-btn" id="btnCloseScan" type="button" aria-label="Fechar"><span class="mi">close</span></button>
+      </div>
+      <div class="modal-body">
+        <div class="scan-box"><video id="scanVideo" playsinline muted></video></div>
+        <p class="scan-status" id="scanStatus">Aponte a câmera para o código de barras do produto.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: CONFIRM ================= -->
+  <div class="modal" id="confirmModal" aria-hidden="true">
+    <div class="modal-backdrop" id="confirmBackdrop"></div>
+    <div class="modal-card modal-sm" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <div class="modal-head">
+        <h3 id="confirmTitle">Confirmar</h3>
+        <button class="icon-btn" id="btnConfirmX" type="button" aria-label="Fechar"><span class="mi">close</span></button>
+      </div>
+      <div class="modal-body"><p id="confirmText" class="confirm-text"></p></div>
+      <div class="modal-foot">
+        <button class="btn-ghost" id="btnConfirmCancel" type="button">Cancelar</button>
+        <button class="btn-primary danger" id="btnConfirmOk" type="button">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-wrap" id="toastWrap" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="ia.js?v=23"></script>
+  <script src="pwa-update.js?v=21"></script>
+  <script src="pdv.js?v=38"></script>
+</body>
+</html>

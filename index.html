@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Daggo Química · Portfólio de Produtos de Limpeza</title>
+  <meta name="description" content="Limpeza que cuida de cada cantinho. Conheça a Daggo Química e nossa linha de produtos de limpeza." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="theme-color" content="#0e7c66" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<!-- Sprite de frascos: reutilizado nos cards, no hero e no detalhe do produto -->
+  <svg class="svg-sprite" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="glassShine" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#ffffff" />
+        <stop offset=".55" stop-color="#f2fbf7" />
+        <stop offset="1" stop-color="#d9f0e7" />
+      </linearGradient>
+
+      <g id="daggo-label">
+        <rect x="-19" y="-25" width="38" height="50" rx="7" fill="#ffffff" opacity=".95" />
+        <circle cx="0" cy="-11" r="9" fill="#0e7c66" />
+        <path d="M0 -17c4 5 6 7.6 6 10a6 6 0 1 1-12 0c0-2.4 2-5 6-10z" fill="#ffffff" />
+        <text x="0" y="9" text-anchor="middle" font-family="Poppins, 'Segoe UI', sans-serif" font-size="7" font-weight="700" fill="#0e7c66" letter-spacing="0.4">DAGGO</text>
+        <rect x="-11" y="14" width="22" height="2.5" rx="1.25" fill="#9bd8c6" />
+        <rect x="-7" y="19" width="14" height="2" rx="1" fill="#cdeee2" />
+      </g>
+
+      <clipPath id="clipSpray"><path d="M38 56c0-9 6-14 14-14h16c8 0 14 5 14 14v108c0 15-9 24-22 24s-22-9-22-24z" /></clipPath>
+      <clipPath id="clipPump"><path d="M40 62c0-8 5-13 13-13h14c8 0 13 5 13 13v100c0 16-8 26-20 26s-20-10-20-26z" /></clipPath>
+      <clipPath id="clipSqueeze"><path d="M48 34h24c6 0 10 4 11 10l5 108c1 17-8 28-28 28S31 169 32 152l5-108c1-6 5-10 11-10z" /></clipPath>
+      <clipPath id="clipJug"><path d="M34 58c0-16 10-26 26-26s26 10 26 26v100c0 18-10 30-26 30s-26-12-26-30z" /></clipPath>
+      <clipPath id="clipTall"><path d="M42 52c0-10 7-18 18-18s18 8 18 18v112c0 16-8 26-18 26s-18-10-18-26z" /></clipPath>
+    </defs>
+
+    <symbol id="bottle-spray" viewBox="0 0 120 200">
+      <ellipse cx="60" cy="192" rx="30" ry="5" fill="#0c2a25" opacity=".1" />
+      <rect x="52" y="6" width="18" height="10" rx="4" fill="#0b3d35" />
+      <rect x="30" y="12" width="26" height="7" rx="3.5" fill="#0b3d35" />
+      <path d="M48 19h14v10H48z" fill="#145c4c" />
+      <path d="M46 24c-6 3-9 9-9 15v3h7v-4c0-4 2-7 5-9z" fill="#0b3d35" />
+      <rect x="52" y="29" width="16" height="13" rx="2" fill="#dff2ea" />
+      <path d="M38 56c0-9 6-14 14-14h16c8 0 14 5 14 14v108c0 15-9 24-22 24s-22-9-22-24z" fill="url(#glassShine)" />
+      <g clip-path="url(#clipSpray)">
+        <rect x="34" y="112" width="52" height="80" fill="var(--liquid, #7fd8bf)" opacity=".8" />
+        <ellipse cx="60" cy="112" rx="26" ry="5" fill="#ffffff" opacity=".25" />
+        <path d="M44 46v140c-6-5-9-13-9-23V66c0-9 3-16 9-20z" fill="#ffffff" opacity=".45" />
+      </g>
+      <use href="#daggo-label" transform="translate(60 111)" />
+    </symbol>
+
+    <symbol id="bottle-pump" viewBox="0 0 120 200">
+      <ellipse cx="60" cy="192" rx="28" ry="5" fill="#0c2a25" opacity=".1" />
+      <rect x="52" y="8" width="16" height="9" rx="4" fill="#0b3d35" />
+      <rect x="38" y="11" width="20" height="6" rx="3" fill="#0b3d35" />
+      <rect x="57" y="17" width="6" height="16" fill="#145c4c" />
+      <rect x="46" y="33" width="28" height="9" rx="3" fill="#0e7c66" />
+      <rect x="52" y="42" width="16" height="8" fill="#dff2ea" />
+      <path d="M40 62c0-8 5-13 13-13h14c8 0 13 5 13 13v100c0 16-8 26-20 26s-20-10-20-26z" fill="url(#glassShine)" />
+      <g clip-path="url(#clipPump)">
+        <rect x="36" y="116" width="48" height="76" fill="var(--liquid, #8fd3f0)" opacity=".8" />
+        <ellipse cx="60" cy="116" rx="24" ry="4.5" fill="#ffffff" opacity=".25" />
+        <path d="M46 52v140c-4.5-5-6-12-6-22V72c0-9 2-15 6-20z" fill="#ffffff" opacity=".45" />
+      </g>
+      <use href="#daggo-label" transform="translate(60 112)" />
+    </symbol>
+
+    <symbol id="bottle-squeeze" viewBox="0 0 120 200">
+      <ellipse cx="60" cy="193" rx="30" ry="5" fill="#0c2a25" opacity=".1" />
+      <rect x="54" y="10" width="12" height="12" rx="4" fill="#0e7c66" />
+      <rect x="56" y="22" width="8" height="12" fill="#dff2ea" />
+      <path d="M48 34h24c6 0 10 4 11 10l5 108c1 17-8 28-28 28S31 169 32 152l5-108c1-6 5-10 11-10z" fill="url(#glassShine)" />
+      <g clip-path="url(#clipSqueeze)">
+        <rect x="28" y="104" width="64" height="90" fill="var(--liquid, #7fd8bf)" opacity=".8" />
+        <ellipse cx="60" cy="104" rx="30" ry="5" fill="#ffffff" opacity=".25" />
+        <path d="M50 40v140c-6-6-10-16-10-30l4-90c.5-8 3-15 6-20z" fill="#ffffff" opacity=".4" />
+      </g>
+      <use href="#daggo-label" transform="translate(60 106)" />
+    </symbol>
+
+    <symbol id="bottle-jug" viewBox="0 0 120 200">
+      <ellipse cx="60" cy="192" rx="32" ry="5" fill="#0c2a25" opacity=".1" />
+      <rect x="46" y="8" width="20" height="14" rx="5" fill="#0e7c66" />
+      <rect x="50" y="22" width="12" height="10" fill="#dff2ea" />
+      <path d="M34 58c0-16 10-26 26-26s26 10 26 26v100c0 18-10 30-26 30s-26-12-26-30z" fill="url(#glassShine)" />
+      <path d="M85 82h5a8 8 0 0 1 8 8v28a8 8 0 0 1-8 8h-5" fill="none" stroke="#e6f6ef" stroke-width="7" stroke-linecap="round" />
+      <g clip-path="url(#clipJug)">
+        <rect x="30" y="110" width="60" height="90" fill="var(--liquid, #6fa8dc)" opacity=".8" />
+        <ellipse cx="60" cy="110" rx="30" ry="5" fill="#ffffff" opacity=".25" />
+        <path d="M44 48v140c-6-6-10-16-10-30V74c0-10 4-20 10-26z" fill="#ffffff" opacity=".4" />
+      </g>
+      <use href="#daggo-label" transform="translate(60 110)" />
+    </symbol>
+
+    <symbol id="bottle-tall" viewBox="0 0 120 200">
+      <ellipse cx="60" cy="193" rx="28" ry="5" fill="#0c2a25" opacity=".1" />
+      <rect x="44" y="8" width="32" height="16" rx="4" fill="#0e7c66" />
+      <rect x="50" y="24" width="20" height="10" fill="#dff2ea" />
+      <path d="M42 52c0-10 7-18 18-18s18 8 18 18v112c0 16-8 26-18 26s-18-10-18-26z" fill="url(#glassShine)" />
+      <g clip-path="url(#clipTall)">
+        <rect x="36" y="108" width="48" height="86" fill="var(--liquid, #b7a6e8)" opacity=".8" />
+        <ellipse cx="60" cy="108" rx="24" ry="4.5" fill="#ffffff" opacity=".25" />
+        <path d="M48 42v146c-5-6-8-14-8-24V66c0-10 3-18 8-24z" fill="#ffffff" opacity=".45" />
+      </g>
+      <use href="#daggo-label" transform="translate(60 110)" />
+    </symbol>
+  </svg>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#inicio" aria-label="Daggo Química — início">
+        <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
+          <defs>
+            <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#34d399" />
+              <stop offset="1" stop-color="#0e7c66" />
+            </linearGradient>
+          </defs>
+          <path d="M24 4c8 10 14 17 14 24a14 14 0 1 1-28 0C10 21 16 14 24 4z" fill="url(#brandGrad)" />
+          <circle cx="24" cy="28" r="5" fill="#ffffff" opacity=".9" />
+        </svg>
+        <span class="brand-text">Daggo<span>Química</span></span>
+      </a>
+
+      <nav class="nav" id="nav" aria-label="Navegação principal">
+        <a href="index.html" class="nav-link is-active" aria-current="page">Início</a>
+        <a href="produtos.html" class="nav-link">Produtos</a>
+        <a href="midias.html" class="nav-link">Mídias</a>
+        <a href="sobre.html" class="nav-link">Sobre</a>
+        <a href="certificacoes.html" class="nav-link">Certificações</a>
+        <a href="onde-encontrar.html" class="nav-link">Onde encontrar</a>
+        <a href="clientes.html" class="nav-link">Área do cliente</a>
+        <a href="contato.html" class="nav-link nav-cta">Contato</a>
+        <div class="lang-switch" id="langSwitch">
+          <button class="lang-btn" id="langBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Escolher idioma">
+            <img class="lang-flag lang-current-flag" id="langFlag" src="bandeiras/pt.svg" alt="" />
+            <svg class="lang-caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          </button>
+          <div class="lang-menu" id="langMenu" role="menu" aria-label="Idiomas">
+            <button type="button" class="lang-option is-selected" data-lang="pt" role="menuitemradio" aria-checked="true" aria-label="Português" title="Português"><img class="lang-flag" src="bandeiras/pt.svg" alt="" /></button>
+            <button type="button" class="lang-option" data-lang="en" role="menuitemradio" aria-checked="false" aria-label="English" title="English"><img class="lang-flag" src="bandeiras/en.svg" alt="" /></button>
+            <button type="button" class="lang-option" data-lang="es" role="menuitemradio" aria-checked="false" aria-label="Español" title="Español"><img class="lang-flag" src="bandeiras/es.svg" alt="" /></button>
+            <button type="button" class="lang-option" data-lang="fr" role="menuitemradio" aria-checked="false" aria-label="Français" title="Français"><img class="lang-flag" src="bandeiras/fr.svg" alt="" /></button>
+          </div>
+        </div>
+      </nav>
+
+      <button class="nav-toggle" id="navToggle" aria-expanded="false" aria-controls="nav" aria-label="Abrir menu">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <div class="marquee" aria-hidden="true">
+    <div class="marquee-track">
+      <div class="marquee-group">
+        <span>Limpeza que cuida</span><span class="star">✦</span>
+        <span>Perfume que fica</span><span class="star">✦</span>
+        <span>Brilho de verdade</span><span class="star">✦</span>
+      </div>
+      <div class="marquee-group">
+        <span>Limpeza que cuida</span><span class="star">✦</span>
+        <span>Perfume que fica</span><span class="star">✦</span>
+        <span>Brilho de verdade</span><span class="star">✦</span>
+      </div>
+    </div>
+  </div>
+
+  <main>
+    <!-- Banners rotativos: sustentabilidade, empresa, produtos e qualidade/vantagens -->
+    <section class="banner-slider" id="banners" aria-label="Destaques da Daggo Química" aria-roledescription="carrossel">
+      <div class="container">
+        <div class="banner-stage" id="bannerStage">
+
+          <article class="banner-slide banner-slide--eco is-active" data-slide="0" aria-hidden="false">
+            <div class="banner-copy">
+              <span class="banner-badge">Sustentabilidade · Meio ambiente</span>
+              <h2>Cuidamos da sua casa <em>e do planeta</em></h2>
+              <p>Porque cuidar do meio ambiente é cuidar de todos nós: fórmulas com pH equilibrado, embalagens recicláveis e produção consciente para deixar um mundo mais verde.</p>
+              <a class="btn btn-primary" href="produtos.html">Ver nossa linha →</a>
+            </div>
+            <div class="banner-art banner-art--eco" aria-hidden="true">
+              <span class="banner-orb"></span>
+              <div class="banner-eco-visual">
+                <img class="banner-eco-image" src="fotos/sustentabilidade.svg" alt="Ilustração do planeta Terra com árvores e folhas" loading="lazy" />
+                <ul class="banner-perks banner-perks--eco">
+                  <li>🌍 Um planeta mais limpo</li>
+                  <li>🌳 Menos impacto na natureza</li>
+                  <li>♻️ Embalagens recicláveis</li>
+                  <li>💧 Mais rendimento, menos desperdício</li>
+                </ul>
+              </div>
+            </div>
+          </article>
+
+          <article class="banner-slide banner-slide--company" data-slide="1" aria-hidden="true">
+            <div class="banner-copy">
+              <span class="banner-badge">Sobre a Daggo · 12+ anos</span>
+              <h2>Química que cuida da casa <em>de verdade</em></h2>
+              <p>Nascemos para simplificar a limpeza do dia a dia com fórmulas eficientes, seguras e agradáveis de usar. Cada produto é testado antes de chegar até você.</p>
+              <a class="btn btn-primary" href="sobre.html">Conheça a empresa →</a>
+            </div>
+            <div class="banner-art banner-art--stats" aria-hidden="true">
+              <span class="banner-orb"></span>
+              <div class="banner-stat-card">
+                <div class="banner-stat"><strong>12+</strong><span>anos de experiência</span></div>
+                <div class="banner-stat"><strong>40+</strong><span>produtos na linha</span></div>
+                <div class="banner-stat"><strong>1.200+</strong><span>clientes atendidos</span></div>
+                <div class="banner-stat"><strong>98%</strong><span>de satisfação</span></div>
+              </div>
+            </div>
+          </article>
+
+          <article class="banner-slide banner-slide--products" data-slide="2" aria-hidden="true">
+            <div class="banner-copy">
+              <span class="banner-badge">Nossos produtos</span>
+              <h2>Uma linha completa para <em>cada cantinho</em></h2>
+              <p>Multiuso, cozinha, banheiro, lavanderia e automotivo: soluções práticas com aroma agradável e resultado que aparece na primeira passada.</p>
+              <a class="btn btn-primary" href="produtos.html">Ver todos os produtos →</a>
+            </div>
+            <div class="banner-art banner-art--photos" aria-hidden="true">
+              <span class="banner-orb"></span>
+              <div class="banner-photo-stack">
+                <img src="fotos/1.jpg" alt="" loading="lazy" />
+                <img src="fotos/4.jpg" alt="" loading="lazy" />
+                <img src="fotos/2.jpg" alt="" loading="lazy" />
+              </div>
+            </div>
+          </article>
+
+          <article class="banner-slide banner-slide--quality" data-slide="3" aria-hidden="true">
+            <div class="banner-copy">
+              <span class="banner-badge">Qualidade &amp; vantagens</span>
+              <h2>Mais rendimento, <em>menos esforço</em></h2>
+              <p>Fórmulas com pH equilibrado, matérias-primas selecionadas e embalagens recicláveis: cuidado com a casa, com a sua rotina e com o planeta.</p>
+              <a class="btn btn-primary" href="contato.html">Fale com a gente →</a>
+            </div>
+            <div class="banner-art banner-art--quality" aria-hidden="true">
+              <span class="banner-orb"></span>
+              <ul class="banner-perks">
+                <li>✅ pH equilibrado e seguro</li>
+                <li>✨ Alta performance e brilho</li>
+                <li>🌸 Perfume que fica no ar</li>
+                <li>♻️ Embalagens recicláveis</li>
+              </ul>
+              <img class="banner-feature-photo" src="fotos/7.jpg" alt="" loading="lazy" />
+            </div>
+          </article>
+
+        </div>
+
+        <div class="banner-controls">
+          <button class="banner-arrow" type="button" data-dir="-1" aria-label="Banner anterior">‹</button>
+          <div class="banner-dots" role="tablist" aria-label="Escolher banner">
+            <button class="banner-dot is-active" type="button" data-go="0" role="tab" aria-selected="true" aria-label="Banner 1: Sustentabilidade"></button>
+            <button class="banner-dot" type="button" data-go="1" role="tab" aria-selected="false" aria-label="Banner 2: Sobre a Daggo"></button>
+            <button class="banner-dot" type="button" data-go="2" role="tab" aria-selected="false" aria-label="Banner 3: Nossos produtos"></button>
+            <button class="banner-dot" type="button" data-go="3" role="tab" aria-selected="false" aria-label="Banner 4: Qualidade e vantagens"></button>
+          </div>
+          <button class="banner-arrow" type="button" data-dir="1" aria-label="Próximo banner">›</button>
+        </div>
+        <div class="banner-progress" aria-hidden="true"><span id="bannerProgress"></span></div>
+      </div>
+    </section>
+
+    <section class="hero" id="inicio">
+      <div class="container hero-grid">
+        <div class="hero-copy reveal">
+          <p class="eyebrow">Portfólio de produtos · 2026</p>
+          <h1>Limpeza que <em>cuida</em> de cada cantinho.</h1>
+          <p class="lead">A Daggo Química desenvolve produtos eficientes para toda a casa: menos esforço, mais brilho e aquele perfume que fica no ar.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="produtos.html">Ver produtos</a>
+            <a class="btn btn-ghost" href="contato.html">Falar com a gente</a>
+          </div>
+          <ul class="hero-points">
+            <li>pH equilibrado</li>
+            <li>Alta performance</li>
+            <li>Embalagens recicláveis</li>
+          </ul>
+        </div>
+
+        <div class="hero-visual reveal" aria-hidden="true">
+          <div class="hero-panel hero-reel hero-promo-panel">
+            <div class="hero-bubbles">
+              <span style="--x: 6%; --s: 20px; --d: 7.2s; --delay: -0.5s; --drift: 16px"></span>
+              <span style="--x: 18%; --s: 10px; --d: 5.8s; --delay: -2.1s; --drift: -12px"></span>
+              <span style="--x: 33%; --s: 14px; --d: 8.5s; --delay: -4s; --drift: 20px"></span>
+              <span style="--x: 49%; --s: 8px; --d: 6.4s; --delay: -1.4s; --drift: -10px"></span>
+              <span style="--x: 65%; --s: 22px; --d: 9s; --delay: -3.2s; --drift: 14px"></span>
+              <span style="--x: 78%; --s: 12px; --d: 6.8s; --delay: -5s; --drift: -16px"></span>
+              <span style="--x: 90%; --s: 16px; --d: 7.6s; --delay: -2.8s; --drift: 10px"></span>
+              <span style="--x: 57%; --s: 10px; --d: 5.5s; --delay: -0.2s; --drift: 18px"></span>
+            </div>
+
+            <div class="hero-scene hero-scene--clean">
+              <span class="hero-chip hero-chip--a">🛡️ 99,9% dos germes</span>
+              <span class="hero-chip hero-chip--b">✨ Nova fórmula</span>
+              <div class="hero-stage">
+                <span class="hero-sparkles"><i>✦</i><i>✦</i><i>✦</i><i>✦</i></span>
+                <span class="hero-bottle hb-tall"><img class="hero-float-photo" src="fotos/31-amaciante-concentrado-paixao-secreta_nobg.png" alt="Amaciante Concentrado Daggo Paixão Secreta" /></span>
+                <span class="hero-bottle hb-spray"><img class="hero-float-photo" src="fotos/14-limpador-perfumado-seducao_nobg.png" alt="Limpador Perfumado Daggo Sedução" /></span>
+                <span class="hero-bottle hb-jug"><img class="hero-float-photo" src="fotos/26-amaciante-concentrado-coco-baunilha_nobg.png" alt="Amaciante Concentrado Daggo Coco e Baunilha" /></span>
+              </div>
+              <div class="hero-caption">
+                <strong>Limpeza que cuida</strong>
+                <span>em cada cantinho da casa</span>
+              </div>
+            </div>
+
+            <div class="hero-scene hero-scene--perfume">
+              <span class="hero-chip hero-chip--a">🌿 Suave</span>
+              <span class="hero-chip hero-chip--b">🌸 Perfume que fica</span>
+              <div class="hero-stage hero-stage--solo">
+                <span class="hero-halo"></span>
+                <span class="hero-petals"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                <span class="hero-bottle hb-solo hb-purple"><img class="hero-float-photo" src="fotos/13-limpador-perfumado-magia_nobg.png" alt="Limpador Perfumado Daggo Magia" /></span>
+                <span class="hero-sparkles"><i>✦</i><i>✦</i><i>✦</i><i>✦</i></span>
+              </div>
+              <div class="hero-caption">
+                <strong>Perfume que fica</strong>
+                <span>no ar e na lembrança</span>
+              </div>
+            </div>
+
+            <div class="hero-sheen"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-columns">
+      <div class="footer-col footer-col--brand">
+        <p class="footer-brand">Daggo Química</p>
+        <p>Limpeza que cuida. Feito com carinho em São Paulo.</p>
+        <div class="social-links" aria-label="Redes sociais da Daggo Química">
+        <a class="social-link" href="https://www.facebook.com/share/1FZn8y6uzK/" aria-label="Abrir o Facebook da Daggo Química (abre no app ou no site)" title="Facebook">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 8.5V6.8c0-.8.5-1.1 1-1.1h1.9V2.7c-.3 0-1.3-.1-2.4-.1-2.6 0-4.3 1.6-4.3 4.3v1.6H7.5v3h2.7V21h3.8v-9.5h2.8l.4-3H14z" fill="currentColor"/></svg>
+        </a>
+        <a class="social-link" href="https://www.instagram.com/thal.les88/" aria-label="Abrir o Instagram da Daggo Química (abre no app ou no site)" title="Instagram">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17.2" cy="6.8" r="1.2" fill="currentColor"/></svg>
+        </a>
+      </div>
+      </div>
+      <div class="footer-col">
+        <h3>A Daggo</h3>
+        <ul>
+          <li><a href="index.html">Início</a></li>
+          <li><a href="produtos.html">Produtos</a></li>
+          <li><a href="midias.html">Mídias</a></li>
+          <li><a href="sobre.html">Sobre</a></li>
+          <li><a href="certificacoes.html">Certificações</a></li>
+          <li><a href="onde-encontrar.html">Onde encontrar</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h3>Atendimento</h3>
+        <ul>
+          <li><a href="clientes.html">Área do cliente</a></li>
+          <li><a href="contato.html">Fale com a gente</a></li>
+          <li><a href="https://wa.me/5535998612388" target="_blank" rel="noopener">💬 (35) 99861-2388</a></li>
+          <li><a href="tel:1140028922">📞 (11) 4002-8922</a></li>
+          <li><a href="mailto:contato@daggoquimica.com.br">✉️ contato@daggoquimica.com.br</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="container footer-bottom">
+      <p class="footer-copy">© <span id="year"></span> Daggo Química · Site de demonstração. · <a class="footer-admin-link" href="admin.html" rel="nofollow">Painel admin</a></p>
+    </div>
+  </footer>
+
+  <!-- Chat de atendimento -->
+  <div class="chat">
+    <div class="chat-panel" id="chatPanel" hidden>
+      <header class="chat-header">
+        <p class="chat-title"><span class="chat-dot" aria-hidden="true"></span>Daggo Assistente</p>
+        <button class="chat-close" id="chatClose" type="button" aria-label="Fechar chat">✕</button>
+      </header>
+      <div class="chat-log" id="chatLog" role="log" aria-live="polite">
+        <div class="msg bot"><p>Oi! 👋 Sou a assistente virtual da Daggo Química. Posso indicar produtos, tirar dúvidas sobre a linha ou te passar um canal de atendimento.</p></div>
+      </div>
+      <div class="chat-chips">
+        <button class="chat-chip" type="button" data-q="Qual produto tira gordura pesada?">Gordura pesada</button>
+        <button class="chat-chip" type="button" data-q="Vocês fazem entrega?">Entrega</button>
+        <button class="chat-chip" type="button" data-q="Quero falar com um atendente">Falar com humano</button>
+      </div>
+      <form class="chat-form" id="chatForm">
+        <input class="chat-input" id="chatInput" type="text" placeholder="Escreva sua dúvida…" autocomplete="off" aria-label="Sua mensagem" />
+        <button class="chat-send" type="submit" aria-label="Enviar mensagem">➤</button>
+      </form>
+    </div>
+    <button class="chat-fab" id="chatToggle" type="button" aria-expanded="false" aria-controls="chatPanel" aria-label="Abrir chat de atendimento">💬</button>
+  </div>
+
+  <script
+
+  <script src="mapa-brasil.js"></script>
+  <script src="fornecedores.js"></script>
+  <script src="mapa.js"></script>
+  <script src="script.js"></script>
+  <script src="traducoes-extra.js"></script>
+  <script src="traducoes-dinamicas.js"></script>
+  <script src="traducoes.js"></script>
+</body>
+</html>

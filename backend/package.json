@@ -1,0 +1,18 @@
+{
+  "name": "daggo-quimica-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Backend da Daggo Química: boleto Asaas + webhook + avisos no WhatsApp (Z-API Omni).",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --env-file=../.env server.mjs",
+    "test": "node test-flow.mjs",
+    "test:server": "node test-server.mjs",
+    "test:offline": "node test-offline-idempotency.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

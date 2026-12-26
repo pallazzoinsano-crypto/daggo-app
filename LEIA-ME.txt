@@ -1,0 +1,30 @@
+Daggo ERP 1.0.1 - icone do programa (laranja e preto)
+=====================================================
+
+O que muda: apenas o icone do programa/instalador e a versao (1.0.0 -> 1.0.1).
+Novo icone: emblema octogonal de 8 fatias alternadas laranja vivo e
+preto/grafite, sobre fundo preto/grafite, com centro laranja e miolo preto.
+Nenhum dado, cliente, produto, venda ou configuracao e apagado.
+
+Como aplicar
+------------
+1. Feche o Daggo ERP instalado.
+2. Extraia este ZIP por cima de D:\projeto Daggo 0.0.1, substituindo os arquivos.
+   (Entram: desktop\package.json e a pasta desktop\build com icon.ico/icon.png.)
+3. Abra o PowerShell e rode:
+
+   Expand-Archive "$env:USERPROFILE\Downloads\daggo-icone-programa.zip" -DestinationPath "D:\projeto Daggo 0.0.1" -Force; cd "D:\projeto Daggo 0.0.1\desktop"; npm run dist
+
+4. O novo instalador aparece em:
+   D:\projeto Daggo 0.0.1\desktop\dist\Daggo-ERP-Setup-1.0.1.exe
+5. Clique duas vezes nele e instale POR CIMA da versao atual, na mesma pasta.
+   Nao desinstale antes e nao apague a pasta %APPDATA%\Daggo ERP:
+   e la que ficam os dados e a configuracao (.env), fora da pasta do programa.
+6. Abra pelo atalho Daggo ERP na area de trabalho.
+
+Se o atalho antigo continuar mostrando o icone anterior, e cache do Windows:
+apague o atalho da area de trabalho e abra o Daggo ERP pelo Menu Iniciar
+(ou crie um atalho novo a partir do programa instalado).
+
+Observacao: o instalador continua sem assinatura digital, entao o Windows pode
+mostrar o aviso do SmartScreen (Mais informacoes > Executar assim mesmo).
