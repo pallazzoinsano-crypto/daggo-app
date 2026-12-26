@@ -9,3 +9,6 @@ videos/
 .DS_Store
 Thumbs.db
 print-atualizacao.png
+
+desktop/vrsApk/
+*.apk
