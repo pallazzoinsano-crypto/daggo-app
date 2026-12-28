@@ -25,7 +25,7 @@
     if (navigator.onLine === false) return Promise.resolve();
     return navigator.serviceWorker.getRegistration()
       .then((reg) => {
-        if (!reg) return navigator.serviceWorker.register('/sw.js?v=21');
+        if (!reg) return navigator.serviceWorker.register('/sw.js?v=22');
         activateWaiting(reg.waiting);
         return reg.update();
       })
@@ -36,7 +36,7 @@
     if (hadController) reloadForNewVersion();
   });
 
-  navigator.serviceWorker.register('/sw.js?v=21').then((reg) => {
+  navigator.serviceWorker.register('/sw.js?v=22').then((reg) => {
     reg.addEventListener('updatefound', () => {
       const sw = reg.installing;
       if (sw) sw.addEventListener('statechange', () => activateWaiting(sw));

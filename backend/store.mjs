@@ -215,14 +215,17 @@ const normalizeCustomerList = (data) => {
       if (!nome && !email && !telefone) return null;
       const limitRaw = Number(item.limiteCredito ?? item.limite ?? 0);
       const tolRaw = Number(item.toleranciaDias ?? 0);
+      // Preserva os campos extras do cadastro (código, tipo, endereços, telefones, anotações etc.)
+      // para que não sejam descartados ao salvar/ler o arquivo.
       return {
+        ...item,
         nome,
         email,
         telefone,
         cpfCnpj: String(item.cpfCnpj || '').replace(/\D/g, ''),
         endereco: String(item.endereco || '').trim(),
         cidade: String(item.cidade || '').trim(),
-        observacao: String(item.observacao || '').trim().slice(0, 500),
+        observacao: String(item.observacao ?? item['observação'] ?? '').trim().slice(0, 500),
         classificacao: String(item.classificacao || '').trim().slice(0, 80),
         limiteCredito: Number.isFinite(limitRaw) ? Math.max(0, Math.round(limitRaw * 100) / 100) : 0,
         toleranciaDias: Number.isFinite(tolRaw) ? Math.max(0, Math.round(tolRaw)) : 0,
@@ -308,6 +311,24 @@ const normalizeSaleList = (data) => {
         origem: String(item.origem || 'pdv').trim() || 'pdv',
         status: String(item.status || 'concluida').trim() || 'concluida'
       };
+      const fulfillmentStatus = String(item.fulfillmentStatus || '').trim();
+      if (fulfillmentStatus) base.fulfillmentStatus = fulfillmentStatus;
+      if (item.charge && typeof item.charge === 'object') base.charge = item.charge;
+      const chargeError = String(item.chargeError || '').trim();
+      if (chargeError) base.chargeError = chargeError;
+      if (typeof item.paidAt === 'string' && item.paidAt) base.paidAt = item.paidAt;
+      if (typeof item.paymentConfirmedAt === 'string' && item.paymentConfirmedAt) base.paymentConfirmedAt = item.paymentConfirmedAt;
+      if (item.paymentConfirmedValue != null && item.paymentConfirmedValue !== '') {
+        base.paymentConfirmedValue = typeof item.paymentConfirmedValue === 'boolean'
+          ? item.paymentConfirmedValue
+          : (Number(item.paymentConfirmedValue) || 0);
+      }
+      const paymentEvent = String(item.paymentEvent || '').trim();
+      if (paymentEvent) base.paymentEvent = paymentEvent;
+      const deliveryId = String(item.deliveryId || '').trim();
+      if (deliveryId) base.deliveryId = deliveryId;
+      if (item.whatsappCharge && typeof item.whatsappCharge === 'object') base.whatsappCharge = item.whatsappCharge;
+      if (item.whatsappOrder && typeof item.whatsappOrder === 'object') base.whatsappOrder = item.whatsappOrder;
       const pagamentos = Array.isArray(item.pagamentos) ? item.pagamentos.map((p) => ({
         metodo: String(p?.metodo || p?.pagamento || 'outro').trim() || 'outro',
         valor: Number(p?.valor) || 0,
@@ -678,6 +699,8 @@ const defaultErp = () => ({
   stockEntries: [],
   manifestos: [],
   productions: [],
+  productionInputs: [],
+  productionFormulas: [],
   stockBalances: [],
   multiStocks: [],
   fiscalDocs: [],
@@ -728,7 +751,7 @@ const defaultErp = () => ({
   rewards: [],
   redemptions: [],
   companies: [
-    { id:'emp-1', name:'Daggo Química', cnpj:'', city:'', state:'MG', active:true }
+    { id:'emp-1', name:'Daggo Química', cnpj:'', city:'Governador Valadares', state:'MG', active:true }
   ],
   veloInvoices: [],
   xmlEmails: [],
@@ -749,7 +772,7 @@ const defaultErp = () => ({
   importLogs: [],
   catalogConfig: { enabled:true, title:'Catálogo Daggo', description:'', whatsapp:'', showPrice:true, delivery:true, pickup:true, note:'' },
   loyaltyConfig: { enabled:false, pointsPerReal:0, cashbackPct:0, expiryDays:0, minRedeem:0 },
-  generalConfig: { companyName:'Daggo Química', cnpj:'', regime:'Simples Nacional', timezone:'America/Sao_Paulo', currency:'BRL', lowStockAlert:true, factoryAddress:'Av. das Indústrias, 1234 - São Paulo, SP', deliveryAccessCode:'', note:'' },
+  generalConfig: { companyName:'Daggo Química', cnpj:'', regime:'Simples Nacional', timezone:'America/Sao_Paulo', currency:'BRL', lowStockAlert:true, factoryAddress:'Rua M, 95, Elvamar, Governador Valadares - MG, CEP 35044-580', deliveryAccessCode:'', note:'' },
   digitalCert: { fileName:'', validUntil:'', configured:false, note:'' },
   accountantConfig: { name:'', email:'', phone:'', sendXml:true, note:'' },
   efiConfig: { enabled:false, clientId:'', clientSecret:'', pixKey:'', sandbox:true },
@@ -776,7 +799,7 @@ const erpAddress = (x) => ({
 
 const GENERIC_ERP_ARRAYS = [
   'customerClasses','accessGroups','shifts','productUnits','taxGroups','aliquots','productGrades',
-  'stockLocations','stockEntries','manifestos','productions','stockBalances','multiStocks','fiscalDocs','invoiceSeries',
+  'stockLocations','stockEntries','manifestos','productions','productionInputs','productionFormulas','stockBalances','multiStocks','fiscalDocs','invoiceSeries',
   'marketplaces','paymentMethods','paymentTerms','cardOperators','commissionGroups','bankAccounts',
   'financeCategories','costCenters','cashMovements','boletos','inutilizations','savedReports','remittances','boletoConciliations',
   'deliveryRates','deliveries','driverActionLog','catalogOrders','loyaltyRules','rewards','redemptions','companies','veloInvoices',
@@ -837,10 +860,10 @@ const normalizeErp = (data) => {
     users: clean(d.users, (u,i)=>({ id:erpStr(u?.id,80)||('usr-'+(i+1)), name:erpStr(u?.name||u?.nome,120), role:erpStr(u?.role||'usuario',30)||'usuario', pin:erpStr(u?.pin,20), permissions:asArr(u?.permissions).map(p=>erpStr(p,60)).filter(Boolean), shifts:asArr(u?.shifts), active:u?.active!==false })).filter(x=>x.name),
     brands: clean(d.brands, (b,i)=>({ id:erpStr(b?.id,80)||('brand-'+(i+1)), name:erpStr(b?.name||b?.nome,120), active:b?.active!==false })).filter(x=>x.name),
     groups: clean(d.groups, (g,i)=>({ id:erpStr(g?.id,80)||('group-'+(i+1)), name:erpStr(g?.name||g?.nome,120), active:g?.active!==false })).filter(x=>x.name),
-    products: clean(d.products, (p,i)=>({ id:erpStr(p?.id,80)||('prd-'+(i+1)), code:erpStr(p?.code||p?.codigo,40), name:erpStr(p?.name||p?.nome,160), type:erpStr(p?.type||'simples',20), brandId:erpStr(p?.brandId,80), groupId:erpStr(p?.groupId,80), unitId:erpStr(p?.unitId,80), gradeId:erpStr(p?.gradeId,80), cost:erpNum(p?.cost||p?.custo), price:erpNum(p?.price||p?.preco), promoPrice:erpNum(p?.promoPrice||p?.precoPromocional), wholesalePrice:erpNum(p?.wholesalePrice||p?.precoAtacado), wholesaleMinQty:Math.max(0,erpNum(p?.wholesaleMinQty||p?.qtdAtacado)), stock:erpNum(p?.stock||p?.estoque), minStock:erpNum(p?.minStock||p?.estoqueMinimo), active:p?.active!==false })).filter(x=>x.name),
+    products: clean(d.products, (p,i)=>({ id:erpStr(p?.id,80)||('prd-'+(i+1)), code:erpStr(p?.code||p?.codigo,40), name:erpStr(p?.name||p?.nome,160), type:erpStr(p?.type||'simples',20), brandId:erpStr(p?.brandId,80), groupId:erpStr(p?.groupId,80), unitId:erpStr(p?.unitId,80), gradeId:erpStr(p?.gradeId,80), cost:erpNum(p?.cost||p?.custo), price:erpNum(p?.price||p?.preco), promoPrice:erpNum(p?.promoPrice||p?.precoPromocional), wholesalePrice:erpNum(p?.wholesalePrice||p?.precoAtacado), wholesaleMinQty:Math.max(0,erpNum(p?.wholesaleMinQty||p?.qtdAtacado)), stock:erpNum(p?.stock||p?.estoque), minStock:erpNum(p?.minStock||p?.estoqueMinimo), active:p?.active!==false, productionStock:p?.productionStock===true })).filter(x=>x.name),
     priceTables: clean(d.priceTables, (t,i)=>({ id:erpStr(t?.id,80)||('pt-'+(i+1)), name:erpStr(t?.name||t?.nome,120), calcType:erpStr(t?.calcType,40)||'percentual', percent:erpNum(t?.percent), items:asArr(t?.items), active:t?.active!==false })).filter(x=>x.name),
     stockMoves: clean(d.stockMoves, (m,i)=>({ id:erpStr(m?.id,80)||('mov-'+(i+1)), date:erpStr(m?.date||m?.data,10), type:erpStr(m?.type||m?.tipo,20), productCode:erpStr(m?.productCode||m?.codigo,40), productName:erpStr(m?.productName||m?.produto,160), qty:erpNum(m?.qty||m?.quantidade), fromLocation:erpStr(m?.fromLocation,80), toLocation:erpStr(m?.toLocation,80), note:erpStr(m?.note||m?.observacao,500), user:erpStr(m?.user||'',80) })),
-    preSales: clean(d.preSales, (p,i)=>({ id:erpStr(p?.id,80)||('pv-'+(i+1)), date:erpStr(p?.date||p?.data,10), customer:erpStr(p?.customer||p?.cliente,120), phone:erpStr(p?.phone||p?.telefone,40), seller:erpStr(p?.seller||p?.vendedor,120), status:erpStr(p?.status||'orcamento',30), total:erpNum(p?.total), items:asArr(p?.items), note:erpStr(p?.note||p?.observacao,500), method:erpStr(p?.method||p?.formaPagamento||'',40), saleId:erpStr(p?.saleId||'',80), origin:erpStr(p?.origin||p?.origem||'',30), payment:(p?.payment && typeof p.payment==='object')?p.payment:(typeof p?.payment==='string'?p.payment:''), charge:(p?.charge && typeof p.charge==='object')?p.charge:null, createdAt:erpStr(p?.createdAt||'',40) })),
+    preSales: clean(d.preSales, (p,i)=>({ id:erpStr(p?.id,80)||('pv-'+(i+1)), date:erpStr(p?.date||p?.data,10), customer:erpStr(p?.customer||p?.cliente,120), phone:erpStr(p?.phone||p?.telefone,40), seller:erpStr(p?.seller||p?.vendedor,120), status:erpStr(p?.status||'orcamento',30), total:erpNum(p?.total), items:asArr(p?.items), note:erpStr(p?.note||p?.observacao,500), method:erpStr(p?.method||p?.formaPagamento||'',40), saleId:erpStr(p?.saleId||'',80), origin:erpStr(p?.origin||p?.origem||'',30), payment:(p?.payment && typeof p.payment==='object')?p.payment:(typeof p?.payment==='string'?p.payment:''), charge:(p?.charge && typeof p.charge==='object')?p.charge:null, createdAt:erpStr(p?.createdAt||'',40), paidAt:erpStr(p?.paidAt||'',40), paymentConfirmedAt:erpStr(p?.paymentConfirmedAt||'',40) })),
     returns: clean(d.returns, (r,i)=>({ id:erpStr(r?.id,80)||('ret-'+(i+1)), date:erpStr(r?.date||r?.data,10), saleId:erpStr(r?.saleId||r?.vendaId,80), customer:erpStr(r?.customer||r?.cliente,120), total:erpNum(r?.total), reason:erpStr(r?.reason||r?.motivo,500), items:asArr(r?.items) })),
     receivables: clean(d.receivables, (r,i)=>({ id:erpStr(r?.id,80)||('rec-'+(i+1)), dueDate:erpStr(r?.dueDate||r?.vencimento,10), customer:erpStr(r?.customer||r?.cliente,120), description:erpStr(r?.description||r?.descricao,200), amount:erpNum(r?.amount||r?.valor), status:erpStr(r?.status||'pendente',20), paidAt:erpStr(r?.paidAt||'',10), method:erpStr(r?.method,40) })),
     payables: clean(d.payables, (p,i)=>({ id:erpStr(p?.id,80)||('pay-'+(i+1)), dueDate:erpStr(p?.dueDate||p?.vencimento,10), supplier:erpStr(p?.supplier||p?.fornecedor,120), description:erpStr(p?.description||p?.descricao,200), amount:erpNum(p?.amount||p?.valor), status:erpStr(p?.status||'pendente',20), paidAt:erpStr(p?.paidAt||'',10) })),

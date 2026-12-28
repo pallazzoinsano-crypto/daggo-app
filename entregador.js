@@ -8,12 +8,13 @@
   const CACHE_KEY = 'daggo:driverData';
   const OUTBOX_KEY = 'daggo:driverOutbox';
   const ROUTE_KEY = 'daggo:driverRoute';
+  const REMEMBER_KEY = 'daggo:driverRemember';
   const ROUTE_COLOR = '#9a3412';
   const TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
   const TILE_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
 
   const STATUS = {
-    preparando: { label: 'Preparando', short: 'Preparando', icon: 'inventory_2', sub: 'Aguardando saída' },
+    preparando: { label: 'Preparando', short: 'Preparando', icon: 'local_shipping', sub: 'Aguardando saída' },
     em_rota: { label: 'Em rota', short: 'Em rota', icon: 'local_shipping', sub: 'Saiu da fábrica' },
     finalizada: { label: 'Entrega finalizada', short: 'Finalizada', icon: 'check_circle', sub: 'Recebida pelo cliente' }
   };
@@ -36,6 +37,23 @@
   };
 
   const $ = (id) => document.getElementById(id);
+
+  function readRememberedLogin() {
+    try { return String(localStorage.getItem(REMEMBER_KEY) || '').trim(); } catch { return ''; }
+  }
+  function applyRememberedLogin() {
+    const code = readRememberedLogin();
+    const input = $('loginCode');
+    const check = $('loginRemember');
+    if (input) input.value = code;
+    if (check) check.checked = Boolean(code);
+  }
+  function saveRememberedLogin(code, remember) {
+    try {
+      if (remember && code) localStorage.setItem(REMEMBER_KEY, code);
+      else localStorage.removeItem(REMEMBER_KEY);
+    } catch { /* ignore */ }
+  }
 
   const state = {
     token: '',
@@ -196,20 +214,48 @@
   }
 
   function deliveryDestination(d) {
-    return String(d?.destination || '').trim() || [d?.address, d?.city].map((x) => String(x || '').trim()).filter(Boolean).join(', ');
+    const direct = String(d?.destination || '').trim();
+    if (direct) return direct;
+    const parts = [d?.address, d?.city].map((x) => String(x || '').trim()).filter(Boolean);
+    const cep = String(d?.cep || '').replace(/\D/g, '');
+    if (cep.length === 8 && !parts.some((p) => p.replace(/\D/g, '').includes(cep))) {
+      parts.push(`CEP ${cep.slice(0, 5)}-${cep.slice(5)}`);
+    }
+    return parts.join(', ');
+  }
+
+  // Endereço para o Google Maps: logradouro + cidade/UF + CEP (sem número/complemento/bairro,
+  // que costumam impedir o Google de localizar ruas recém-cadastradas).
+  function googleAddressText(d) {
+    const direct = String(d?.googleAddress || '').trim();
+    if (direct) return direct;
+    const address = String(d?.address || '').trim();
+    const street = String(d?.street || '').trim() || (address ? address.split(',')[0].trim() : '');
+    const city = String(d?.city || '').trim();
+    if (!street) return deliveryDestination(d);
+    const parts = [street, city].filter(Boolean);
+    const cep = String(d?.cep || '').replace(/\D/g, '');
+    if (cep.length === 8) parts.push(`${cep.slice(0, 5)}-${cep.slice(5)}`);
+    return parts.join(', ');
   }
 
   function normalizeDelivery(raw) {
     const d = raw && typeof raw === 'object' ? { ...raw } : {};
     d.id = String(d.id || '');
-    d.customer = String(d.customer || '').trim() || 'Cliente';
+    d.customer = String(d.customer || d.customerName || '').trim() || 'Cliente';
     d.phone = String(d.phone || '').trim();
     d.address = String(d.address || '').trim();
+    d.street = String(d.street || '').trim();
     d.city = String(d.city || '').trim();
+    d.cep = String(d.cep || '').trim();
+    d.neighborhood = String(d.neighborhood || '').trim();
+    d.number = String(d.number || '').trim();
+    d.complement = String(d.complement || '').trim();
     d.note = String(d.note || '').trim();
     d.status = normalizeStatus(d.status);
     d.saleId = String(d.saleId || '').trim();
     d.destination = deliveryDestination(d);
+    d.googleAddress = googleAddressText(d);
     d.sale = d.sale && typeof d.sale === 'object' ? d.sale : null;
     if (d.sale) {
       d.sale.itens = Array.isArray(d.sale.itens) ? d.sale.itens : [];
@@ -223,7 +269,8 @@
     const data = raw && typeof raw === 'object' ? raw : {};
     const deliveries = (Array.isArray(data.deliveries) ? data.deliveries : [])
       .filter((d) => d && typeof d === 'object' && d.id)
-      .map(normalizeDelivery);
+      .map(normalizeDelivery)
+      .filter((d) => statusOf(d) !== 'finalizada');
     return {
       ok: true,
       company: { name: String(data.company?.name || 'Daggo Química').trim() || 'Daggo Química' },
@@ -311,18 +358,35 @@
     return counts;
   }
 
+  function removeFinishedDelivery(id) {
+    const key = String(id || '');
+    if (!key || !state.data) return;
+    state.data.deliveries = (state.data.deliveries || []).filter((d) => d.id !== key);
+    state.selected.delete(key);
+    const route = state.route.data;
+    if (route && Array.isArray(route.stops)) {
+      route.stops = route.stops.map((s) => (String(s.deliveryId || '') === key ? { ...s, status: 'finalizada' } : s));
+      state.route.key = selectionKeyFor(selectedActiveDeliveries());
+      saveRouteCache();
+    }
+    if (state.invoiceId === key) hideInvoice();
+    if (state.detailId === key) hideDetail();
+    if ($('detailSheet').hidden && $('invoiceSheet').hidden && $('sheetBackdrop')) $('sheetBackdrop').hidden = true;
+    updateBodyLock();
+    saveCache();
+  }
+
   function applyOptimisticAction(item) {
     const d = findDelivery(item.deliveryId);
+    if (item.action === 'finish') {
+      removeFinishedDelivery(item.deliveryId);
+      return;
+    }
     if (!d) return;
     if (item.action === 'start') {
       d.status = 'em_rota';
       d.startedAt = d.startedAt || item.createdAt;
       d.deliveredAt = '';
-    } else if (item.action === 'finish') {
-      d.status = 'finalizada';
-      d.startedAt = d.startedAt || item.createdAt;
-      d.deliveredAt = item.createdAt;
-      state.selected.delete(item.deliveryId);
     } else if (item.action === 'reopen') {
       d.status = 'preparando';
       d.startedAt = '';
@@ -517,8 +581,13 @@
   }
 
   function applyStatusResult(id, result) {
+    if (!result) return;
+    if (normalizeStatus(result.status) === 'finalizada') {
+      removeFinishedDelivery(id);
+      return;
+    }
     const d = findDelivery(id);
-    if (!d || !result) return;
+    if (!d) return;
     d.status = normalizeStatus(result.status);
     d.startedAt = String(result.startedAt || '');
     d.deliveredAt = String(result.deliveredAt || '');
@@ -706,7 +775,7 @@
     showView('login');
     showLoginError(message);
     setLoginBusy(false);
-    $('loginCode').value = '';
+    applyRememberedLogin();
     updateNetworkUi();
   }
 
@@ -728,6 +797,7 @@
       $('loginCode').focus();
       return;
     }
+    const rememberLogin = Boolean($('loginRemember')?.checked);
     state.loggingIn = true;
     showLoginError('');
     setLoginBusy(true);
@@ -739,6 +809,7 @@
         localStorage.removeItem(CACHE_KEY);
         localStorage.setItem(TOKEN_KEY, code);
       } catch { /* ignora */ }
+      saveRememberedLogin(code, rememberLogin);
       state.token = code;
       state.serverOffline = false;
       state.fromCache = false;
@@ -769,6 +840,7 @@
     state.token = stored.trim();
     if (!state.token) {
       showView('login');
+      applyRememberedLogin();
       updateNetworkUi();
       return;
     }
@@ -787,6 +859,7 @@
       if (err.status === 401) {
         clearSession();
         showView('login');
+        applyRememberedLogin();
         showLoginError('Seu acesso não é mais válido. Entre novamente com o código do entregador.');
         updateNetworkUi();
         return;
@@ -803,6 +876,7 @@
         toast('Sem conexão com o servidor. Exibindo os últimos dados salvos.', 'error', 'cloud_off');
       } else {
         showView('login');
+        applyRememberedLogin();
         showLoginError(err.message || 'Não foi possível carregar suas entregas. Tente novamente.');
         updateNetworkUi();
       }
@@ -1055,9 +1129,8 @@
         <div class="kpi-sub">${sub}</div>
       </button>`;
     $('routeKpis').innerHTML = [
-      card('amber', 'preparando', 'inventory_2', 'Preparando', counts.preparando, 'Aguardando saída'),
-      card('blue', 'em_rota', 'local_shipping', 'Em rota', counts.em_rota, 'Na estrada'),
-      card('green', 'finalizada', 'check_circle', 'Finalizadas', counts.finalizada, 'Concluídas')
+      card('amber', 'preparando', 'local_shipping', 'Preparando', counts.preparando, 'Aguardando saída'),
+      card('blue', 'em_rota', 'local_shipping', 'Em rota', counts.em_rota, 'Na estrada')
     ].join('');
   }
 
@@ -1168,24 +1241,59 @@
     box.innerHTML = `<span class="mi">error</span><div><strong>Não foi possível calcular a rota</strong><br>${esc(message)}</div>`;
   }
 
+  // O Google Maps localiza bem logradouro + cidade/UF + CEP. Número, complemento e bairro
+  // em ruas novas fazem o Google responder "endereço não encontrado".
+  function googleOriginText(value, fallbackText = '') {
+    let text = '';
+    if (value && typeof value === 'object') {
+      text = String(value.query || value.address || state.data?.origin?.address || fallbackText || '').trim();
+      if (!text) {
+        const lat = Number(value.lat);
+        const lon = Number(value.lon ?? value.lng);
+        if (Number.isFinite(lat) && Number.isFinite(lon)) return mapPlace(`${lat.toFixed(7)},${lon.toFixed(7)}`);
+      }
+    } else {
+      text = String(value || fallbackText || '').trim();
+    }
+    return mapPlace(text);
+  }
+
   function googleSingleUrl(d, data) {
-    const origin = mapPlace(data?.origin?.query || data?.origin?.label || state.data?.origin?.address || '');
-    const destination = mapPlace(data?.destination?.query || d?.destination || '');
+    const origin = googleOriginText(data?.origin, state.data?.origin?.address || '');
+    const destText = d?.googleAddress || data?.destination?.googleAddress || googleAddressText(d) || data?.destination?.query || d?.destination || '';
+    const destination = mapPlace(destText);
     if (!origin || !destination) return '';
     return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=driving`;
   }
 
   function googleMultiUrl(origin, stops) {
     if (!origin || !stops.length || stops.length > 10) return '';
-    const dest = stops[stops.length - 1]?.address || '';
-    if (!dest) return '';
+    const originPoint = googleOriginText(origin, state.data?.origin?.address || '');
+    const stopPoints = stops.map((s) => mapPlace(googleAddressText(s) || s?.address || ''));
+    const dest = stopPoints[stopPoints.length - 1] || '';
+    if (!originPoint || !dest) return '';
     const params = new URLSearchParams();
     params.set('api', '1');
-    params.set('origin', mapPlace(origin));
-    params.set('destination', mapPlace(dest));
-    if (stops.length > 1) params.set('waypoints', stops.slice(0, -1).map((s) => mapPlace(s.address)).join('|'));
+    params.set('origin', originPoint);
+    params.set('destination', dest);
+    if (stops.length > 1) params.set('waypoints', stopPoints.slice(0, -1).join('|'));
     params.set('travelmode', 'driving');
     return `https://www.google.com/maps/dir/?${params.toString()}`;
+  }
+
+  // Abre direto no app Waze (link universal). O Waze navega até uma parada por vez;
+  // por isso usamos as coordenadas/localização da próxima parada.
+  function wazeUrl(place, fallbackAddress) {
+    const lat = Number(place?.lat);
+    const lon = Number(place?.lon);
+    const hasCoords = Number.isFinite(lat) && Number.isFinite(lon);
+    if (hasCoords && !place?.approximate) {
+      return `https://waze.com/ul?ll=${encodeURIComponent(`${lat},${lon}`)}&navigate=yes`;
+    }
+    const q = mapPlace(fallbackAddress || '');
+    if (q) return `https://waze.com/ul?q=${encodeURIComponent(q)}&navigate=yes`;
+    if (hasCoords) return `https://waze.com/ul?ll=${encodeURIComponent(`${lat},${lon}`)}&navigate=yes`;
+    return '';
   }
 
   function renderPlan() {
@@ -1218,16 +1326,17 @@
     const busy = Boolean(state.busyId);
     const stops = (route.stops || []).map((s) => {
       const live = findDelivery(s.deliveryId);
-      const status = live ? statusOf(live) : normalizeStatus(s.status);
+      const status = live ? statusOf(live) : 'finalizada';
       return { ...s, status, done: status === 'finalizada' };
     });
-    const doneCount = stops.filter((s) => s.done).length;
-    const allDone = stops.length > 0 && doneCount === stops.length;
-    const anyStart = stops.some((s) => s.status === 'preparando');
+    const activeStops = stops.filter((s) => !s.done);
+    const doneCount = stops.length - activeStops.length;
+    const allDone = stops.length > 0 && activeStops.length === 0;
+    const anyStart = activeStops.some((s) => s.status === 'preparando');
     const selectedActive = selectedActiveDeliveries();
     const canRecalc = selectedActive.length > 0;
     const skipped = Array.isArray(route.skipped) ? route.skipped : [];
-    const approxStops = stops.filter((s) => s.approximate);
+    const approxStops = activeStops.filter((s) => s.approximate);
     const provider = String(route.provider || 'OSRM');
     const isEstimate = /proximidade|estimativa/i.test(provider);
 
@@ -1235,7 +1344,7 @@
       ? '<div class="plan-map-wrap"><div class="plan-map" id="planMap"></div></div>'
       : '<div class="notice-box" style="margin:0 11px"><span class="mi">map</span><span>Mapa indisponível neste aparelho. A ordem das paradas está na lista abaixo.</span></div>';
 
-    const stopCards = stops.map((s) => {
+    const stopCards = activeStops.map((s) => {
       const info = STATUS[normalizeStatus(s.status)];
       const legLabel = s.order === 1 ? 'Da fábrica' : 'Do ponto anterior';
       const actBtn = s.done
@@ -1275,9 +1384,19 @@
       if (canRecalc) {
         actions.push(`<button type="button" class="btn ${anyStart ? 'ghost' : 'primary'}" data-action="calc-route"${busy ? ' disabled' : ''}><span class="mi">route</span>Recalcular rota</button>`);
       }
-      const gUrl = googleMultiUrl(route.origin?.query || route.origin?.label || state.data?.origin?.address, stops);
+      const gUrl = googleMultiUrl(route.origin || { query: state.data?.origin?.address || '' }, activeStops);
       if (gUrl) {
-        actions.push(`<a class="btn ghost" href="${esc(gUrl)}" target="_blank" rel="noopener"><span class="mi">map</span>Google Maps</a>`);
+        actions.push(`<a class="btn ghost" href="${esc(gUrl)}" target="_blank" rel="noopener" title="Abrir a rota no app Google Maps"><span class="mi">map</span>Google Maps</a>`);
+      }
+      const nextStop = activeStops[0];
+      const wUrl = nextStop
+        ? wazeUrl(
+            { lat: nextStop.lat, lon: nextStop.lon, approximate: nextStop.approximate },
+            nextStop.address || [nextStop.address, nextStop.city].filter(Boolean).join(', ')
+          )
+        : '';
+      if (wUrl) {
+        actions.push(`<a class="btn ghost" href="${esc(wUrl)}" target="_blank" rel="noopener" title="Abrir a próxima parada no app Waze"><span class="mi">near_me</span>Waze</a>`);
       }
     }
 
@@ -1298,7 +1417,7 @@
         <div class="plan-head">
           <div class="plan-head-main">
             <h2 class="plan-title"><span class="mi">alt_route</span> ${allDone ? 'Rota concluída' : 'Rota otimizada'}</h2>
-            <p class="plan-note"><span class="mi">route</span><span>${stops.length} parada(s) · ${esc(provider)}</span></p>
+            <p class="plan-note"><span class="mi">route</span><span>${activeStops.length} parada(s) · ${esc(provider)}</span></p>
           </div>
           <span class="plan-badge"><span class="mi">${isEstimate ? 'info' : 'auto_awesome'}</span>${isEstimate ? 'Estimativa' : 'Melhor ordem'}</span>
         </div>
@@ -1307,7 +1426,7 @@
           <div class="route-stats">
             <span class="route-chip"><span class="mi">route</span>Distância total: <strong>${esc(fmtDist(route.distance))}</strong></span>
             <span class="route-chip"><span class="mi">schedule</span>Tempo estimado: <strong>${esc(fmtDur(route.duration))}</strong></span>
-            <span class="route-chip"><span class="mi">pin_drop</span><strong>${stops.length}</strong> parada(s)</span>
+            <span class="route-chip"><span class="mi">pin_drop</span><strong>${activeStops.length}</strong> parada(s)</span>
           </div>
           ${progress}
           ${approxHtml}
@@ -1319,7 +1438,7 @@
         </div>
       </div>`;
 
-    mountPlanMap(stops);
+    mountPlanMap(activeStops);
   }
 
   // =====================================================================
@@ -1332,8 +1451,7 @@
     const filters = [
       { v: 'all', l: 'Todas' },
       { v: 'preparando', l: 'Preparando' },
-      { v: 'em_rota', l: 'Em rota' },
-      { v: 'finalizada', l: 'Finalizadas' }
+      { v: 'em_rota', l: 'Em rota' }
     ];
     if (!filters.some((f) => f.v === state.listFilter)) state.listFilter = 'all';
     $('listFilters').innerHTML = filters.map((f) => `
@@ -1362,7 +1480,7 @@
     if (!all.length) {
       $('deliveriesList').innerHTML = `
         <div class="card empty-box">
-          <span class="mi">inventory_2</span>
+          <span class="mi">local_shipping</span>
           <strong>Nenhuma entrega cadastrada</strong>
           <p>As entregas criadas no ERP em <strong>Vendas → Entregas</strong> aparecem aqui automaticamente. Toque abaixo para atualizar.</p>
           <button type="button" class="btn soft sm" data-action="refresh"><span class="mi">refresh</span>Atualizar entregas</button>
@@ -1484,6 +1602,10 @@
       ? '<div class="detail-map-wrap"><div class="detail-map" id="detailMap"></div></div>'
       : '<div class="notice-box"><span class="mi">map</span><span>Mapa indisponível neste aparelho. Use o link do Google Maps abaixo.</span></div>';
     const gUrl = googleSingleUrl(d, data);
+    const wUrl = wazeUrl(
+      { lat: data.destination?.lat, lon: data.destination?.lon, approximate: approx },
+      data.destination?.query || d?.destination || ''
+    );
     return `
       ${mapHtml}
       <div class="detail-route-meta">
@@ -1492,7 +1614,10 @@
           <span class="route-chip"><span class="mi">schedule</span>Tempo estimado: <strong>${esc(fmtDur(data.duration))}</strong></span>
         </div>
         ${approx ? '<div class="plan-warn"><span class="mi">warning_amber</span><span>O endereço exato não foi localizado no mapa; a rota vai até o centro da cidade (marcador tracejado). Confirme o endereço com o cliente.</span></div>' : ''}
-        ${gUrl ? `<a class="btn ghost full" href="${esc(gUrl)}" target="_blank" rel="noopener"><span class="mi">open_in_new</span>Abrir rota no Google Maps</a>` : ''}
+        ${(gUrl || wUrl) ? `<div class="route-app-btns">
+          ${gUrl ? `<a class="btn ghost" href="${esc(gUrl)}" target="_blank" rel="noopener" title="Abrir a rota no app Google Maps"><span class="mi">map</span>Google Maps</a>` : ''}
+          ${wUrl ? `<a class="btn ghost" href="${esc(wUrl)}" target="_blank" rel="noopener" title="Abrir a rota no app Waze"><span class="mi">near_me</span>Waze</a>` : ''}
+        </div>` : ''}
       </div>`;
   }
 
@@ -1895,7 +2020,7 @@
     const result = await syncOutbox({ silent: true });
     state.busyId = '';
     if (!state.token) return;
-    if (item.status === 'confirmado') {
+    if (item.status === 'confirmado' || item.status === 'erro') {
       await refreshData({ silent: true, afterDetail: false, deferRender: true });
       if (!state.token) return;
     }
@@ -1911,7 +2036,7 @@
       else if (action === 'reopen') { base = 'Entrega reaberta. Status: Preparando.'; icon = 'undo'; }
       const route = state.route.data;
       if (action === 'finish' && route?.stops?.length) {
-        const allDone = route.stops.every((s) => statusOf(findDelivery(s.deliveryId)) === 'finalizada');
+        const allDone = route.stops.every((s) => normalizeStatus(s.status) === 'finalizada' || String(s.deliveryId) === String(id));
         if (allDone) base += ' Rota concluída!';
       }
       toast(base, 'success', icon);
@@ -2176,7 +2301,7 @@
 })();
 
 
-// ---------- Atualiza??es (GitHub) ----------
+// ---------- Atualizações (GitHub) ----------
 (function initAppUpdates(){
   const statusEl = document.getElementById('updateStatus');
   const btn = document.getElementById('btnAppUpdate');
@@ -2193,14 +2318,14 @@
       const current = localStorage.getItem('daggo_app_current_version') || '';
       if (!current) localStorage.setItem('daggo_app_current_version', serverVersion);
       if (updateAvailable || (current && serverVersion !== current)) {
-        setStatus(`Atualiza??o dispon?vel (${remoteVersion || serverVersion})`, '#b86a00');
+        setStatus(`Atualização disponível (${remoteVersion || serverVersion})`, '#b86a00');
         if (labelEl) labelEl.textContent = 'Atualizar agora';
       } else {
         setStatus(`App atualizado (${serverVersion})`, '#2e7d5b');
         if (labelEl) labelEl.textContent = 'Verificar novamente';
         localStorage.setItem('daggo_app_current_version', serverVersion);
       }
-    } catch { setStatus('N?o foi poss?vel verificar atualiza??es.', '#b44'); }
+    } catch { setStatus('Não foi possível verificar atualizações.', '#b44'); }
   }
   btn.addEventListener('click', async () => {
     btn.disabled = true;
@@ -2210,10 +2335,10 @@
       let versionInfo = null;
       try { const vr = await fetch('/api/app/version', { cache: 'no-store' }); versionInfo = await vr.json().catch(() => null); } catch {}
       if (versionInfo && versionInfo.githubRepo) {
-        setStatus('Baixando atualiza??o do GitHub...', '#b86a00');
+        setStatus('Baixando atualização do GitHub...', '#b86a00');
         const ur = await fetch('/api/app/update', { method: 'POST' });
         const ud = await ur.json().catch(() => ({}));
-        if (!ur.ok || !ud.ok) throw new Error(ud.error || 'Falha ao baixar/instalar atualiza??o.');
+        if (!ur.ok || !ud.ok) throw new Error(ud.error || 'Falha ao baixar/instalar atualização.');
       }
       try { const res = await fetch('/api/app/version', { cache: 'no-store' }); const data = await res.json().catch(() => ({})); localStorage.setItem('daggo_app_current_version', String(data.version || 'dev')); } catch {}
       if ('serviceWorker' in navigator) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister().catch(() => {}))); }

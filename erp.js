@@ -5,7 +5,26 @@
   // Dados locais no servidor do PC (/api/erp) + vendas/clientes/produtos reais
   // ============================================================
   const TOKEN_KEY = 'daggo:pdvToken';
+  const REMEMBER_TOKEN_KEY = 'daggo_erp_remember_token';
+  const REMEMBER_PASSWORDS_KEY = 'daggo_erp_remembered_passwords';
+  const REMEMBER_USER_KEY = 'daggo_erp_remembered_user';
   const $ = (id) => document.getElementById(id);
+  const readRememberedPasswordMap = () => {
+    try {
+      const raw = localStorage.getItem(REMEMBER_PASSWORDS_KEY);
+      const data = raw ? JSON.parse(raw) : {};
+      return data && typeof data === 'object' ? data : {};
+    } catch { return {}; }
+  };
+  const writeRememberedPasswordMap = (map) => {
+    try {
+      if (map && Object.keys(map).length) localStorage.setItem(REMEMBER_PASSWORDS_KEY, JSON.stringify(map));
+      else localStorage.removeItem(REMEMBER_PASSWORDS_KEY);
+    } catch { /* ignore */ }
+  };
+  const readRememberedToken = () => {
+    try { return String(localStorage.getItem(REMEMBER_TOKEN_KEY) || ''); } catch { return ''; }
+  };
   const state = {
     token: localStorage.getItem(TOKEN_KEY) || '',
     erp: null,
@@ -125,7 +144,7 @@
     const res = await fetch(apiBase() + path, { ...options, headers });
     const data = await res.json().catch(() => null);
     if (!res.ok) {
-      const err = new Error(data.error || `Erro ${res.status}`);
+      const err = new Error((data && data.error) || `Erro ${res.status}`);
       err.status = res.status;
       throw err;
     }
@@ -137,6 +156,28 @@
   }
   function erp() { return state.erp || {}; }
   function arr(key) { if (!state.erp) state.erp = {}; if (!Array.isArray(state.erp[key])) state.erp[key] = []; return state.erp[key]; }
+  function isAdminRecord(u) {
+    if (!u) return false;
+    const role = norm(u.role || '').trim();
+    const perms = Array.isArray(u.permissions)
+      ? u.permissions.map((x) => norm(x).trim())
+      : String(u.permissions || '').split(',').map((x) => norm(x).trim()).filter(Boolean);
+    return role === 'admin' || role === 'administrador' || perms.includes('*') || perms.includes('admin');
+  }
+  function isAdminUser() {
+    try {
+      const users = state.erp && Array.isArray(state.erp.users) ? state.erp.users : [];
+      const id = sessionStorage.getItem('daggo_erp_user_id') || '';
+      if (users.length) {
+        const u = users.find((x) => String(x.id) === String(id));
+        if (u) return isAdminRecord(u);
+      }
+      const saved = sessionStorage.getItem('daggo_erp_user_admin');
+      if (saved === '1') return true;
+      if (saved === '0') return false;
+      return id === 'admin';
+    } catch { return false; }
+  }
   // ---------- Salvamento automático (fila serializada para evitar sobrescritas) ----------
   let erpSaveQueue = Promise.resolve();
   let autoSaveTimer = null;
@@ -282,6 +323,21 @@
     });
   }
 
+  function alertDialog(title, message, okLabel = 'Entendi') {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => { if (done) return; done = true; resolve(true); };
+      openModal({
+        size: 'sm', title, onClose: finish,
+        body: `<p style="margin:0;color:#5d4d45">${esc(message)}</p>`,
+        foot: `<button class="btn primary" type="button" data-ok>${esc(okLabel)}</button>`,
+        onMount(m) {
+          m.querySelector('[data-ok]').addEventListener('click', () => { finish(); closeModal(); });
+        }
+      });
+    });
+  }
+
   // ---------- Formulários ----------
   function optionList(opts) {
     if (typeof opts === 'function') opts = opts();
@@ -296,6 +352,7 @@
       return `<label class="check"><input type="checkbox" id="${id}" name="${esc(f.k)}"${checked ? ' checked' : ''}${req}> ${esc(f.cl)}</label>`;
     }
     if (t === 'textarea') return `<textarea class="input" id="${id}" name="${esc(f.k)}" rows="${f.rows || 3}" placeholder="${esc(f.ph || '')}"${req}>${esc(value ?? '')}</textarea>`;
+    if (t === 'html') return String(f.html || '');
     if (t === 'select') {
       const opts = optionList(f.opts);
       const cur = value == null ? '' : String(value);
@@ -861,7 +918,8 @@
         stock: num(ex?.stock), cost: num(ex?.cost), minStock: num(ex?.minStock), type: ex?.type || 'simples',
         promoPrice: num(ex?.promoPrice), wholesalePrice: num(ex?.wholesalePrice), wholesaleMinQty: num(ex?.wholesaleMinQty),
         groupId: ex?.groupId || '', brandId: ex?.brandId || '', unitId: ex?.unitId || '', gradeId: ex?.gradeId || '',
-        image: String(p.image || ex?.image || '')
+        image: String(p.image || ex?.image || ''), productionStock: ex?.productionStock === true,
+        barcode: String(ex?.barcode || ''), referencia: String(ex?.referencia || '')
       });
     }
     for (const ex of extras) {
@@ -871,7 +929,8 @@
         stock: num(ex.stock), cost: num(ex.cost), minStock: num(ex.minStock), type: ex.type || 'simples',
         promoPrice: num(ex.promoPrice), wholesalePrice: num(ex.wholesalePrice), wholesaleMinQty: num(ex.wholesaleMinQty),
         groupId: ex.groupId || '', brandId: ex.brandId || '', unitId: ex.unitId || '', gradeId: ex.gradeId || '',
-        image: String(ex.image || '')
+        image: String(ex.image || ''), productionStock: ex.productionStock === true,
+        barcode: String(ex.barcode || ''), referencia: String(ex.referencia || '')
       });
     }
     return out;
@@ -890,7 +949,7 @@
     let p = code ? list.find((x) => norm(x.code) === norm(code)) : null;
     if (!p && name) p = list.find((x) => norm(x.name) === norm(name));
     if (!p) {
-      p = { id: uid('prd'), code: code || '', name: name || code || 'Produto', type: 'simples', brandId: '', groupId: '', unitId: '', gradeId: '', cost: 0, price: 0, promoPrice: 0, wholesalePrice: 0, wholesaleMinQty: 0, stock: 0, minStock: 0, active: true };
+      p = { id: uid('prd'), code: code || '', name: name || code || 'Produto', type: 'simples', brandId: '', groupId: '', unitId: '', gradeId: '', cost: 0, price: 0, promoPrice: 0, wholesalePrice: 0, wholesaleMinQty: 0, stock: 0, minStock: 0, active: true, productionStock: false };
       list.push(p);
     }
     return p;
@@ -926,7 +985,13 @@
 
   // ---------- INÍCIO ----------
   async function renderInicio(ctx) {
-    const [, sd, customers, products, dash] = await Promise.all([ensureErp(), getSales(), getCustomers(), getProducts(), getDashboard()]);
+    const [, sd, customers, products, dash] = await Promise.all([
+      ensureErp().catch(() => ({})),
+      getSales().catch(() => ({ vendas: [] })),
+      getCustomers().catch(() => []),
+      getProducts().catch(() => []),
+      getDashboard().catch(() => ({ hoje: { total: 0, quantidade: 0 }, resumo: { total: 0, quantidade: 0, ticketMedio: 0 } }))
+    ]);
     const vendas = sd.vendas || [];
     const hoje = dash.hoje || { total: 0, quantidade: 0 };
     const resumo = dash.resumo || { total: 0, quantidade: 0, ticketMedio: 0 };
@@ -942,17 +1007,38 @@
     const aPagar = sumBy(pagPend, (p) => p.amount);
     const docs = arr('fiscalDocs');
     const osAbertas = arr('serviceOrders').filter((o) => !/(conclu|cancel)/.test(norm(o.status)));
+    const novosClientes = customers.filter((c) => customerStatus(c) === 'Pendente');
+    const clientesCreditoElegiveis = customers.filter((c) => customerStatus(c) !== 'Pendente' && c.creditoLiberacao?.elegivel === true);
+    const jaLiberado = (c) => {
+      const info = c.creditoLiberacao || {};
+      return num(info.limiteLiberar || 0) > 0 && num(c.limiteCredito || 0) === num(info.limiteLiberar || 0) && !!c.creditoLiberadoEm;
+    };
+    const clientesCreditoDisponivel = clientesCreditoElegiveis.filter((c) => !jaLiberado(c));
+    const clientesCreditoLiberado = clientesCreditoElegiveis.filter(jaLiberado);
+    const vendasValidas = vendas.filter((s) => !/(cancelad|estornad)/.test(norm(s.status || '')));
+    const produtosVendidos = new Set();
+    let unidadesVendidas = 0;
+    for (const s of vendasValidas) {
+      for (const it of (s.itens || [])) {
+        const qtd = num(it.qtd ?? it.quantidade ?? 1);
+        if (qtd <= 0) continue;
+        unidadesVendidas += qtd;
+        const key = norm(it.code || it.nome || '');
+        if (key) produtosVendidos.add(key);
+      }
+    }
 
     ctx.setActions(`<button class="btn ghost" type="button" data-refresh><span class="mi">refresh</span>Atualizar</button><a class="btn primary" href="pdv.html" target="_blank" rel="noopener"><span class="mi">point_of_sale</span>Abrir PDV</a>`);
 
     const alerts = [];
-    lowStock.slice(0, 5).forEach((p) => alerts.push(`<div class="mini-item"><span class="mi">inventory_2</span><div><strong>${esc(p.name)}</strong><small>Estoque ${esc(fmtNum(p.stock))}${num(p.minStock) > 0 ? ` • mínimo ${esc(fmtNum(p.minStock))}` : ''} • ${esc(p.code || 'sem código')}</small></div><span class="spacer"></span><a class="btn sm ghost" href="#/estoque-movimentacoes">Movimentar</a></div>`));
+    lowStock.slice(0, 5).forEach((p) => alerts.push(`<div class="mini-item"><span class="mi">inventory_2</span><div><strong>${esc(p.name)}</strong><small>Estoque ${esc(fmtNum(p.stock))}${num(p.minStock) > 0 ? ` • mínimo ${esc(fmtNum(p.minStock))}` : ''} • ${esc(p.code || 'sem código')}</small></div><span class="spacer"></span><a class="btn sm ghost" href="#/estoque-producao" data-produce="${esc(productKey(p))}" title="Ir para Produção"><span class="mi">visibility</span>Visualizar</a></div>`));
     overdueRec.slice(0, 4).forEach((r) => alerts.push(`<div class="mini-item"><span class="mi">request_quote</span><div><strong>${esc(r.customer || 'Cliente')} — ${esc(money(r.amount))}</strong><small>Recebível vencido em ${esc(dateBR(r.dueDate))} • ${esc(r.description || 'sem descrição')}</small></div><span class="spacer"></span><a class="btn sm ghost" href="#/fin-receber">Abrir</a></div>`));
     boletosVenc.slice(0, 3).forEach((b) => alerts.push(`<div class="mini-item"><span class="mi">receipt</span><div><strong>Boleto vencido — ${esc(money(b.amount))}</strong><small>${esc(b.customer || 'Cliente')} • venceu em ${esc(dateBR(b.dueDate))}</small></div><span class="spacer"></span><a class="btn sm ghost" href="#/fin-boletos">Abrir</a></div>`));
 
+    const pdvProducts = merged.filter((p) => p.active !== false && !p.productionStock).length;
     const tiles = [
       ['clientes', 'group', 'Clientes', `${customers.length} cadastro(s)`],
-      ['produtos', 'inventory_2', 'Produtos', `${products.length} no PDV`],
+      ['produtos', 'inventory_2', 'Produtos', `${pdvProducts} no PDV`],
       ['vendas-relacao', 'point_of_sale', 'Vendas', `${vendas.length} registro(s)`],
       ['estoque-movimentacoes', 'warehouse', 'Estoque', `${lowStock.length} alerta(s)`],
       ['fin-receber', 'request_quote', 'Contas a receber', money(aReceber)],
@@ -966,12 +1052,15 @@
     ctx.root.innerHTML = `${kpiGrid([
       { label: 'Vendas hoje', value: money(hoje.total), sub: `${hoje.quantidade} venda(s)`, icon: 'point_of_sale', tone: 'dark' },
       { label: 'Últimos 30 dias', value: money(resumo.total), sub: `Ticket médio ${money(resumo.ticketMedio)}`, icon: 'trending_up' },
-      { label: 'A receber em aberto', value: money(aReceber), sub: `${recClients} cliente(s) para receber ? ${overdueRec.length} vencido(s)`, icon: 'request_quote', tone: overdueRec.length ? 'amber' : 'green' },
+      { label: 'A receber em aberto', value: money(aReceber), sub: `${recClients} cliente(s) para receber • ${overdueRec.length} vencido(s)`, icon: 'request_quote', tone: overdueRec.length ? 'amber' : 'green' },
       { label: 'A pagar em aberto', value: money(aPagar), sub: `${pagPend.length} conta(s) em aberto`, icon: 'payments', tone: 'red' },
       { label: 'Clientes', value: String(customers.length), sub: `${arr('customerClasses').length} classificação(ões)`, icon: 'group', tone: 'blue' },
       { label: 'Produtos ativos', value: String(products.filter((p) => p.active !== false).length), sub: `${lowStock.length} em alerta de estoque`, icon: 'inventory_2', tone: lowStock.length ? 'amber' : 'green' },
       { label: 'Documentos fiscais', value: String(docs.length), sub: 'registro local (sem transmissão)', icon: 'receipt_long' },
-      { label: 'Ordens de serviço', value: String(osAbertas.length), sub: `${arr('serviceOrders').length} OS no total`, icon: 'build_circle', tone: 'blue' }
+      { label: 'Ordens de serviço', value: String(osAbertas.length), sub: `${arr('serviceOrders').length} OS no total`, icon: 'build_circle', tone: 'blue' },
+      { label: 'Novos clientes', value: String(novosClientes.length), sub: `${customers.length} cliente(s) no total`, icon: 'person_add', tone: novosClientes.length ? 'blue' : '' },
+      { label: 'Clientes para liberar crédito', value: String(clientesCreditoDisponivel.length), sub: clientesCreditoLiberado.length ? `${clientesCreditoLiberado.length} já liberado(s)` : '3+ meses de compras sem atraso', icon: 'payments', tone: clientesCreditoDisponivel.length ? 'green' : '' },
+      { label: 'Produtos já vendidos', value: fmtNum(round2(unidadesVendidas)), sub: `${produtosVendidos.size} produto(s) diferente(s)`, icon: 'shopping_bag', tone: unidadesVendidas > 0 ? 'green' : '' }
     ])}
     <div class="dash-grid">
       <div class="card"><div class="card-head"><h3><span class="mi">bolt</span>Acesso rápido</h3></div><div class="card-body"><div class="infobox">
@@ -992,6 +1081,271 @@
     </div></div>`;
 
     ctx.root.querySelector('[data-refresh]')?.addEventListener('click', async () => { invalidateAll(); await renderRoute(); toast('Dados atualizados.'); });
+    ctx.root.querySelectorAll('[data-produce]').forEach((a) => a.addEventListener('click', () => { state.producaoPrefill = a.getAttribute('data-produce') || ''; }));
+  }
+
+  // ---------- GRÁFICOS ----------
+  async function renderGraficos(ctx) {
+    if (!isAdminUser()) { ctx.root.innerHTML = `<div class="card"><div class="card-body"><div class="empty"><span class="mi">lock</span><strong>Acesso restrito ao administrador.</strong><p>Esta tela é exclusiva para administradores.</p></div></div></div>`; return; }
+    if (state._graficosTimer) { clearInterval(state._graficosTimer); state._graficosTimer = null; }
+    if (state._graficosFocus) { window.removeEventListener('focus', state._graficosFocus); state._graficosFocus = null; }
+    const [, sd, customers] = await Promise.all([ensureErp(), getSales(true), getCustomers(true).catch(() => state.customersData || [])]);
+    let vendas = (sd.vendas || []).filter((s) => !/(cancelad|estornad)/.test(norm(s.status || '')));
+    let custByPhone = new Map();
+    let custByName = new Map();
+    const rebuildCustomers = (list) => {
+      custByPhone = new Map();
+      custByName = new Map();
+      for (const c of (list || [])) {
+        const ph = digits(c.telefone || '');
+        if (ph) custByPhone.set(ph, c);
+        const nm = norm(c.nome || '').trim();
+        if (nm) custByName.set(nm, c);
+      }
+    };
+    rebuildCustomers(customers || []);
+    const cityInfoOf = (c) => {
+      if (!c) return { city: '', uf: '', source: '' };
+      let city = String(c.cidade || '').trim();
+      let uf = String(c.estado || '').trim().toUpperCase();
+      let source = c;
+      const m = city.match(/^(.*?)\s*-\s*([A-Za-z]{2})$/);
+      if (m) { city = m[1].trim(); uf = uf || m[2].toUpperCase(); }
+      if (!city || !uf) {
+        const list = Array.isArray(c.enderecos) ? c.enderecos : [];
+        const e = list.find((x) => x && (x.cidade || x.estado));
+        if (e) {
+          if (!city) { city = String(e.cidade || '').trim(); source = e; }
+          if (!uf) uf = String(e.estado || '').trim().toUpperCase();
+          const em = city.match(/^(.*?)\s*-\s*([A-Za-z]{2})$/);
+          if (em) { city = em[1].trim(); uf = uf || em[2].toUpperCase(); }
+        }
+      }
+      return { city, uf, source };
+    };
+    const findCityCoord = (city, uf) => {
+      const M = window.DAGGO_BRASIL_MAPA;
+      if (!M || !M.cities || !city) return null;
+      const n = norm(city).replace(/[^a-z0-9]+/g, ' ').trim();
+      if (!n) return null;
+      const u = String(uf || '').toLowerCase();
+      if (u && M.cities[`${n}|${u}`]) return { coord: M.cities[`${n}|${u}`], uf: u.toUpperCase() };
+      const key = Object.keys(M.cities).find((k) => k.startsWith(`${n}|`));
+      return key ? { coord: M.cities[key], uf: key.split('|')[1].toUpperCase() } : null;
+    };
+    const receivedOfSale = (s) => {
+      if (/(cancelad|estornad)/.test(norm(s.status || ''))) return 0;
+      const st = norm(s.status || '').trim();
+      const paid = ['concluida', 'concluido', 'paga', 'pago', 'recebida', 'recebido', 'quitada', 'quitado'].includes(st)
+        || !!s.paidAt || !!s.paymentConfirmedAt
+        || (s.paymentConfirmedValue !== undefined && s.paymentConfirmedValue !== null && s.paymentConfirmedValue !== '');
+      if (!paid) return 0;
+      const v = s.paymentConfirmedValue !== undefined && s.paymentConfirmedValue !== null && s.paymentConfirmedValue !== '' ? s.paymentConfirmedValue : s.valorRecebido;
+      const n = num(v);
+      return round2(n > 0 ? n : num(s.total));
+    };
+    const ui = state.ui['graficos'] || (state.ui['graficos'] = { days: 30 });
+    ui.days = Number(ui.days);
+    if (![0, 7, 30, 365].includes(ui.days)) ui.days = 30;
+    ctx.setActions(`<button class="btn ghost" type="button" data-refresh-graphs><span class="mi">refresh</span>Atualizar</button>`);
+    ctx.root.innerHTML = `${hintHtml('bar_chart', 'Gráficos em 3D gerados a partir das vendas reais registradas no sistema. O mapa marca apenas as cidades com vendas e a fábrica, e se atualiza automaticamente. Toque nas bolinhas para ver a cidade e a quantidade de clientes.')}
+      <div class="dash-filters">
+        <div class="field"><label for="grDays">Período</label><select class="select" id="grDays"><option value="7"${ui.days === 7 ? ' selected' : ''}>Semana</option><option value="30"${ui.days === 30 ? ' selected' : ''}>Mês</option><option value="365"${ui.days === 365 ? ' selected' : ''}>Ano</option><option value="0"${ui.days === 0 ? ' selected' : ''}>Todo o histórico</option></select></div>
+        <span class="toolbar-count" id="grPeriodLabel"></span>
+      </div>
+      <div id="grContent"></div>`;
+    function paint() {
+      const today = todaySP();
+      let from = '';
+      if (ui.days > 0) { const d = new Date(); d.setDate(d.getDate() - (ui.days - 1)); from = spDay(d.toISOString()); }
+      const list = vendas.filter((s) => { const day = spDay(s.criadoEm); return (!from || day >= from) && day <= today; });
+      const total = sumBy(list, (s) => s.total);
+      const count = list.length;
+      const byDay = new Map();
+      const byMonth = new Map();
+      const byPay = new Map();
+      const byProd = new Map();
+      const byCustomer = new Map();
+      const bySeller = new Map();
+      const byCity = new Map();
+      const byProdMonth = new Map();
+      const monthKey = today.slice(0, 7);
+      let unidades = 0;
+      let totalRecebido = 0;
+      const cityStats = (saleList) => {
+        const map = new Map();
+        for (const s of saleList) {
+          const phone = digits(s.cliente?.telefone || '');
+          const cnameKey = norm(s.cliente?.nome || '').trim();
+          const cust = (phone && custByPhone.get(phone)) || (cnameKey && custByName.get(cnameKey)) || null;
+          const ci = cityInfoOf(cust);
+          const ckey = ci.city ? `${norm(ci.city)}|${ci.uf}` : '__sem__';
+          const cityPrev = map.get(ckey) || { label: ci.city ? `${ci.city}${ci.uf ? ' - ' + ci.uf : ''}` : 'Sem cidade informada', city: ci.city, uf: ci.uf, total: 0, qtd: 0, clients: new Set() };
+          cityPrev.total = round2(cityPrev.total + num(s.total));
+          cityPrev.qtd += 1;
+          cityPrev.clients.add(phone || cnameKey || `anon:${s.id || cityPrev.qtd}`);
+          map.set(ckey, cityPrev);
+        }
+        return map;
+      };
+      for (const s of list) {
+        const day = spDay(s.criadoEm);
+        byDay.set(day, round2((byDay.get(day) || 0) + num(s.total)));
+        const month = String(day || '').slice(0, 7);
+        if (month) byMonth.set(month, round2((byMonth.get(month) || 0) + num(s.total)));
+        const pk = payLabelSale(s);
+        byPay.set(pk, round2((byPay.get(pk) || 0) + num(s.total)));
+        const cname = String(s.cliente?.nome || 'Consumidor final').trim() || 'Consumidor final';
+        const cprev = byCustomer.get(cname) || { total: 0, qtd: 0 };
+        byCustomer.set(cname, { total: round2(cprev.total + num(s.total)), qtd: cprev.qtd + 1 });
+        const seller = String(s.vendedor || 'Sem vendedor').trim() || 'Sem vendedor';
+        const sprev = bySeller.get(seller) || { total: 0, qtd: 0 };
+        bySeller.set(seller, { total: round2(sprev.total + num(s.total)), qtd: sprev.qtd + 1 });
+        for (const it of (s.itens || [])) {
+          const qtd = num(it.qtd ?? it.quantidade ?? 0);
+          unidades += Math.max(0, qtd);
+          const key = it.code || it.nome || 'item';
+          const p = byProd.get(key) || { name: it.nome || it.code || 'Item', code: it.code || '', qtd: 0, total: 0 };
+          p.qtd = round2(p.qtd + qtd);
+          p.total = round2(p.total + num(it.subtotal));
+          byProd.set(key, p);
+        }
+        totalRecebido = round2(totalRecebido + receivedOfSale(s));
+        if (month === monthKey) {
+          for (const it of (s.itens || [])) {
+            const qtd = Math.max(0, num(it.qtd ?? it.quantidade ?? 0));
+            if (!qtd) continue;
+            const key = it.code || it.nome || 'item';
+            const p = byProdMonth.get(key) || { name: it.nome || it.code || 'Item', code: it.code || '', qtd: 0, total: 0 };
+            p.qtd = round2(p.qtd + qtd);
+            p.total = round2(p.total + num(it.subtotal));
+            byProdMonth.set(key, p);
+          }
+        }
+      }
+      const monthTopList = Array.from(byProdMonth.values()).sort((a, b) => b.qtd - a.qtd || b.total - a.total || a.name.localeCompare(b.name));
+      const monthTop = monthTopList[0] || null;
+      const cityListAll = Array.from(cityStats(list).values()).sort((a, b) => b.total - a.total || b.qtd - a.qtd);
+      const cityBars = cityListAll.slice(0, 10).map((c) => ({ label: c.label, value: c.total, valueText: money(c.total), subText: `${c.qtd} venda(s) · ${c.clients.size} cliente(s)` }));
+      const cityListEver = Array.from(cityStats(vendas).values()).sort((a, b) => b.total - a.total || b.qtd - a.qtd);
+      const mapPoints = cityListEver.filter((c) => c.city).map((c) => {
+        const loc = findCityCoord(c.city, c.uf);
+        return { label: c.label, uf: (loc && loc.uf) || c.uf, qtd: c.qtd, clients: c.clients.size, total: c.total, coord: loc ? loc.coord : null };
+      });
+      const buckets = [];
+      const bucketMap = new Map();
+      if (ui.days > 0 && ui.days <= 31) {
+        const start = new Date(`${from || today}T12:00:00Z`);
+        for (let i = 0; i < ui.days; i++) {
+          const d = new Date(start.getTime() + i * 86400000);
+          const key = d.toISOString().slice(0, 10);
+          buckets.push({ key, label: key.slice(8, 10) + '/' + key.slice(5, 7) });
+        }
+      } else {
+        const monthsInData = list.map((s) => String(spDay(s.criadoEm) || '').slice(0, 7)).filter(Boolean).sort();
+        const startYm = monthsInData[0] || monthKey;
+        const endYm = monthsInData[monthsInData.length - 1] || monthKey;
+        const cursor = new Date(`${startYm}-01T12:00:00Z`);
+        const endD = new Date(`${endYm}-01T12:00:00Z`);
+        let guard = 0;
+        while (cursor <= endD && guard < 60) {
+          const key = cursor.toISOString().slice(0, 7);
+          buckets.push({ key, label: key.slice(5, 7) + '/' + key.slice(2, 4) });
+          cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+          guard += 1;
+        }
+      }
+      for (const s of list) {
+        const val = receivedOfSale(s);
+        if (val <= 0) continue;
+        const day = spDay(s.criadoEm);
+        const key = (ui.days > 0 && ui.days <= 31) ? day : String(day || '').slice(0, 7);
+        bucketMap.set(key, round2((bucketMap.get(key) || 0) + val));
+      }
+      let running = 0;
+      const growthSeries = buckets.map((b) => {
+        const value = round2(bucketMap.get(b.key) || 0);
+        running = round2(running + value);
+        return { label: b.label, value, cumulative: running };
+      });
+      const monthLabel = monthKey ? `${monthKey.slice(5, 7)}/${monthKey.slice(0, 4)}` : '';
+      const daysList = Array.from(byDay.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([date, value]) => ({ label: date.slice(8, 10) + '/' + date.slice(5, 7), value }));
+      const monthsList = Array.from(byMonth.entries()).sort((a, b) => a[0].localeCompare(b[0])).slice(-12).map(([ym, value]) => ({ label: ym.slice(5, 7) + '/' + ym.slice(2, 4), value }));
+      const carts = Array.from(byPay.entries()).map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
+      const topProd = Array.from(byProd.values()).sort((a, b) => b.qtd - a.qtd || b.total - a.total).slice(0, 10);
+      const prodBars = topProd.slice(0, 10).map((p) => ({ label: p.name, value: p.qtd, totalQty: p.qtd }));
+      const topCli = Array.from(byCustomer.entries()).map(([label, v]) => ({ label, value: v.total, valueText: `${money(v.total)} · ${v.qtd}x` })).sort((a, b) => b.value - a.value).slice(0, 10);
+      const topSel = Array.from(bySeller.entries()).map(([label, v]) => ({ label, value: v.total, valueText: `${money(v.total)} · ${v.qtd}x` })).sort((a, b) => b.value - a.value).slice(0, 10);
+      const periodLabel = ui.days === 0 ? 'todo o histórico' : ui.days === 7 ? 'últimos 7 dias' : ui.days === 30 ? 'últimos 30 dias' : ui.days === 365 ? 'últimos 12 meses' : `últimos ${ui.days} dias`;
+      const labelEl = ctx.root.querySelector('#grPeriodLabel');
+      if (labelEl) labelEl.textContent = `${count} venda(s) • ${periodLabel}`;
+      const monthQty = round2(monthTopList.reduce((a, p) => a + num(p.qtd), 0));
+      const monthPlaces = monthTopList.slice(0, 3);
+      const monthHtml = monthPlaces.length
+        ? `${monthPlaces.map((p, idx) => {
+            const isFirst = idx === 0;
+            return `<div class="product-highlight${isFirst ? '' : ' ph-place'}">
+              <div class="ph-badge"><span class="mi">${isFirst ? 'emoji_events' : 'military_tech'}</span>${isFirst ? 'Destaque do mês' : `${idx + 1}º lugar`}</div>
+              <strong class="ph-name">${esc(p.name)}</strong>
+              <div class="ph-metrics">
+                <div><span>Quantidade vendida</span><strong>${esc(fmtNum(p.qtd))} un.</strong></div>
+                <div><span>Valor vendido</span><strong>${esc(money(p.total))}</strong></div>
+              </div>
+            </div>`;
+          }).join('')}
+          <div class="qbars-foot ph-foot"><p class="qbars-desc">Resumo de ${esc(monthLabel || 'mês')}: ${monthTopList.length} produto(s) diferente(s) vendido(s) neste mês.</p><div class="qbars-total"><span class="mi">shopping_bag</span><span><strong>${esc(fmtNum(monthQty))}</strong> un. vendidas no mês</span></div></div>`
+        : '<div class="chart-empty"><span class="mi">emoji_events</span>Nenhum produto vendido neste mês.</div>';
+      const factoryPin = (() => {
+        const addr = factoryAddress();
+        if (!addr) return null;
+        const fm = addr.match(/([A-Za-zÀ-ÿ'.\s]+?)\s*-\s*([A-Za-z]{2})\b/);
+        let city = fm ? fm[1].trim() : '';
+        let uf = fm ? fm[2].toUpperCase() : '';
+        if (!city) {
+          const cm = addr.match(/(?:^|,\s*)([^,]+?)\s*-\s*([A-Za-z]{2})\b/);
+          if (cm) { city = cm[1].trim(); uf = cm[2].toUpperCase(); }
+        }
+        if (!city) return null;
+        const loc = findCityCoord(city, uf);
+        return { label: 'Fábrica Daggo', address: addr, coord: loc ? loc.coord : null };
+      })();
+      ctx.root.querySelector('#grContent').innerHTML = `${kpiGrid([
+        { label: 'Total vendido', value: money(total), sub: periodLabel, icon: 'payments', tone: 'dark' },
+        { label: 'Vendas realizadas', value: String(count), sub: 'vendas registradas no período', icon: 'point_of_sale', tone: 'blue' },
+        { label: 'Ticket médio', value: money(count ? total / count : 0), sub: 'total ÷ vendas', icon: 'trending_up', tone: 'green' },
+        { label: 'Produtos vendidos', value: fmtNum(round2(unidades)), sub: `${byProd.size} produto(s) diferente(s)`, icon: 'shopping_bag', tone: unidades > 0 ? 'amber' : '' }
+      ])}
+      <div class="dash-grid" style="grid-template-columns:1fr">
+        <div class="card"><div class="card-head"><h3><span class="mi">show_chart</span>Valor já recebido — crescimento</h3><span class="toolbar-count">${esc(money(totalRecebido))} recebido • ${esc(periodLabel)}</span></div><div class="card-body">${growthProHtml(growthSeries)}</div></div>
+      </div>
+      <div class="dash-grid">
+        <div class="card"><div class="card-head"><h3><span class="mi">emoji_events</span>Produto mais vendido no mês</h3><span class="toolbar-count">${esc(monthLabel)}</span></div><div class="card-body">${monthHtml}</div></div>
+        <div class="card"><div class="card-head"><h3><span class="mi">inventory_2</span>Quantidade de produtos mais vendidos</h3><span class="toolbar-count">Top 10 • ${esc(periodLabel)}</span></div><div class="card-body">${qtyBarsProHtml(prodBars, { total: unidades, periodLabel })}</div></div>
+      </div>
+      <div class="dash-grid">
+        <div class="card"><div class="card-head"><h3><span class="mi">location_on</span>Cidades que mais vendemos</h3><span class="toolbar-count">${cityListAll.length} cidade(s)</span></div><div class="card-body">${glowBarsProHtml(cityBars, { periodLabel })}</div></div>
+        <div class="card"><div class="card-head"><h3><span class="mi">public</span>Mapa do Brasil — onde já vendemos</h3><span class="toolbar-count">${mapPoints.length} cidade(s) no mapa</span></div><div class="card-body">${brasilMapProHtml(mapPoints, { factory: factoryPin })}</div></div>
+      </div>`;
+      wireMapTips(ctx.root);
+    }
+    paint();
+    ctx.root.querySelector('#grDays').addEventListener('change', (e) => { ui.days = Number(e.target.value) || 0; paint(); });
+    ctx.root.querySelector('[data-refresh-graphs]')?.addEventListener('click', async () => { invalidateAll(); await renderRoute(); toast('Gráficos atualizados.'); });
+    const reloadGraphData = async () => {
+      if (state.route !== 'graficos' || !ctx.root.isConnected) { if (state._graficosTimer) { clearInterval(state._graficosTimer); state._graficosTimer = null; } return; }
+      try {
+        const [sdNow, custNow] = await Promise.all([getSales(true), getCustomers(true).catch(() => state.customersData || [])]);
+        if (state.route !== 'graficos' || !ctx.root.isConnected) return;
+        vendas = (sdNow.vendas || []).filter((s) => !/(cancelad|estornad)/.test(norm(s.status || '')));
+        rebuildCustomers(custNow || []);
+        paint();
+      } catch { /* mantém os últimos dados exibidos */ }
+    };
+    if (state._graficosTimer) clearInterval(state._graficosTimer);
+    state._graficosTimer = setInterval(reloadGraphData, 30000);
+    const onFocusGraficos = () => { if (state.route === 'graficos' && document.visibilityState !== 'hidden') reloadGraphData(); };
+    state._graficosFocus = onFocusGraficos;
+    window.addEventListener('focus', onFocusGraficos);
   }
 
   // ---------- PRODUTOS ----------
@@ -1001,7 +1355,7 @@
     return {
       code: '', name: '', price: 0, promoPrice: 0, cost: 0, wholesalePrice: 0, wholesaleMinQty: 0, stock: 0, minStock: 0,
       type: 'simples', unitId: '', groupId: '', brandId: '', active: true,
-      enviarCatalogo: true, preaoAberto: false, controlarEstoque: true,
+      enviarCatalogo: true, productionStock: false, preaoAberto: false, controlarEstoque: true,
       markup: 0, margem: 0, preaoMinimo: 0, markupMinimo: 0, margemMinima: 0,
       barcode: '', referencia: '', localizacao: '',
       promoAtiva: false, promoInicio: '', promoFim: '', promoDias: [],
@@ -1096,6 +1450,10 @@
               <label class="field cad-col-3"><span>Estoque atual</span><input class="input" id="pStock" type="number" step="0.01" value="${esc(num(p.stock))}" placeholder="0 (Un)"></label>
               <label class="field cad-col-3"><span>Estoque mínimo</span><input class="input" id="pMinStock" type="number" step="0.01" min="0" value="${esc(num(p.minStock))}" placeholder="0 (Un)"></label>
               <label class="field cad-col-3"><span>Localização</span><input class="input" id="pLocal" value="${esc(p.localizacao||'')}" placeholder="" autocomplete="off"></label>
+              <div class="field cad-col-3"><span>Estoque de produção:</span>
+                <label class="switch" style="margin-top:8px;"><input type="checkbox" id="pProdStock"${p.productionStock ? ' checked' : ''}><span class="switch-ui"></span><span class="switch-label" id="pProdStockLab">${p.productionStock ? 'Somente ERP' : 'Também no PDV'}</span></label>
+              </div>
+              <div class="field cad-col-9"><small class="muted" style="display:block;margin-top:28px;font-size:11px;">Produtos do estoque de produção ficam ocultos no PDV e aparecem somente no ERP.</small></div>
             </div>
           </div>
 
@@ -1251,6 +1609,7 @@
     bindSwitch('pCatalogo','pCatalogoLab','Ativo','Não');
     bindSwitch('pPreaoAberto','pPreaoAbertoLab','Sim','Não');
     bindSwitch('pCtrlEst','pCtrlEstLab','Sim','Não');
+    bindSwitch('pProdStock','pProdStockLab','Somente ERP','Também no PDV');
     bindSwitch('pPromoAtiva','pPromoAtivaLab','Sim','Não');
 
     const goBack = () => { location.hash = '#/produtos'; };
@@ -1284,6 +1643,7 @@
           groupId: q('pGroup').value || '', brandId: q('pBrand').value || '', unitId: q('pUnit').value || '',
           type: 'simples',
           enviarCatalogo: !!q('pCatalogo').checked,
+          productionStock: !!q('pProdStock').checked,
           preaoAberto: !!q('pPreaoAberto').checked,
           controlarEstoque: !!q('pCtrlEst').checked,
           markup: num(q('pMarkup').value), margem: num(q('pMargem').value),
@@ -1307,10 +1667,339 @@
     form.addEventListener('submit', save);
     (actionsEl ? actionsEl.querySelector('#prdSave') : null)?.addEventListener('click', save);
   }
+  async function openNewProductionProduct() {
+    await ensureErp(true);
+    await getProducts(true);
+    const products = mergedProducts()
+      .slice()
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR'));
+    const items = [];
+    let selectedProduct = null;
+
+    const modalHtml = `
+      <div class="pp-breadcrumb">Controle de Produção <span class="pp-sep">›</span> <strong>Nova produção</strong></div>
+      <div class="card cad-card pp-card">
+        <div class="card-body">
+          <div class="cad-grid">
+            <label class="field cad-col-2"><span>Código</span><input class="input" id="ppCode" type="number" min="0" step="1" autocomplete="off"></label>
+            <label class="field cad-col-10"><span>Produção</span><input class="input" id="ppName" type="text" maxlength="100" autocomplete="off"></label>
+          </div>
+        </div>
+      </div>
+      <div class="card cad-card pp-card">
+        <div class="card-body">
+          <div class="pp-panel-head">
+            <div class="cad-section-title" style="margin:0;">Produtos</div>
+            <button class="pp-link-btn" type="button" id="ppImportPreSale">Importar Pré-venda</button>
+          </div>
+          <div class="cad-grid pp-form-row">
+            <label class="field cad-col-7 pp-field-product">
+              <span>Produto</span>
+              <div class="input-search" style="max-width:none;width:100%;">
+                <span class="mi">search</span>
+                <input class="input" id="ppProdSearch" style="padding-left:34px;" placeholder="Pesquise por código, cód. barras, produto ou referência" autocomplete="off">
+              </div>
+              <div class="pp-suggest" id="ppProdSuggest" hidden></div>
+            </label>
+            <label class="field cad-col-4">
+              <span>Quantidade de receitas</span>
+              <div class="pp-input-suffix">
+                <input class="input" id="ppQty" type="number" min="0.01" step="0.01" value="1" autocomplete="off">
+                <span>receita(s)</span>
+              </div>
+            </label>
+            <div class="field cad-col-1 pp-add-field">
+              <button class="btn primary pp-add-btn" type="button" id="ppAddItem" title="Adicionar" aria-label="Adicionar"><span class="mi">add_circle_outline</span></button>
+            </div>
+          </div>
+          <small class="pp-scan-hint">Passe o leitor de código de barras aqui para adicionar o produto automaticamente.</small>
+          <div class="table-wrap pp-table-wrap">
+            <table class="table pp-table">
+              <thead><tr>
+                <th style="width:90px;">Código</th>
+                <th>Produto</th>
+                <th class="num" style="width:110px;">Qtd. receitas</th>
+                <th class="num" style="width:120px;">Qtd. rendimento</th>
+                <th class="num" style="width:100px;">Custo un.</th>
+                <th class="num" style="width:110px;">Custo total</th>
+                <th class="num pp-actions-col" style="width:70px;">Ações</th>
+              </tr></thead>
+              <tbody id="ppRecipeBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="cad-footer" style="margin-top:16px;display:flex;justify-content:flex-end;gap:10px;">
+        <button class="btn ghost" type="button" id="ppCancel">Voltar para relação</button>
+        <button class="btn primary" type="button" id="ppSaveProd">Salvar produção</button>
+      </div>
+    `;
+
+    openModal({
+      title: 'Produção',
+      subtitle: 'Cadastre uma nova produção e adicione os produtos que serão fabricados.',
+      body: modalHtml,
+      size: 'xl',
+      onMount(m) {
+        const codeEl = m.querySelector('#ppCode');
+        const nameEl = m.querySelector('#ppName');
+        const searchEl = m.querySelector('#ppProdSearch');
+        const suggestEl = m.querySelector('#ppProdSuggest');
+        const qtyEl = m.querySelector('#ppQty');
+        const addBtn = m.querySelector('#ppAddItem');
+        const bodyEl = m.querySelector('#ppRecipeBody');
+        const searchField = searchEl.closest('.field');
+
+        const findFormula = (prod) => {
+          const key = productKey(prod);
+          const formulas = arr('productionFormulas');
+          return formulas.find((f) => f.productKey && f.productKey === key)
+            || formulas.find((f) => f.productCode && prod.code && norm(f.productCode) === norm(prod.code))
+            || formulas.find((f) => prod.name && norm(f.productName) === norm(prod.name))
+            || null;
+        };
+
+        const lookupProduct = (raw) => {
+          const code = String(raw || '').trim();
+          const key = norm(code);
+          if (!key) return null;
+          const exact = products.find((p) => String(p.barcode || '').trim() === code)
+            || products.find((p) => norm(p.code || '') === key)
+            || products.find((p) => norm(p.referencia || '') === key)
+            || products.find((p) => norm(p.name || '') === key);
+          if (exact) return exact;
+          return products.find((p) => norm(p.name || '').includes(key) || norm(p.code || '').includes(key) || norm(p.barcode || '').includes(key)) || null;
+        };
+
+        const closeSuggest = () => { suggestEl.hidden = true; suggestEl.innerHTML = ''; };
+
+        const paintSuggest = (query = '') => {
+          const q = norm(query);
+          const filtered = products
+            .filter((p) => !q || norm(p.name || '').includes(q) || norm(p.code || '').includes(q) || norm(p.barcode || '').includes(q) || norm(p.referencia || '').includes(q))
+            .slice(0, 80);
+          if (!filtered.length) {
+            suggestEl.innerHTML = `<div class="pp-suggest-empty">Nenhum produto encontrado.</div>`;
+            suggestEl.hidden = false;
+            return;
+          }
+          suggestEl.innerHTML = filtered.map((p, idx) => `<button type="button" class="pp-suggest-item" data-pp-pick="${idx}"><strong>${esc(p.code || '-')}</strong><span>${esc(p.name || '')}</span></button>`).join('');
+          suggestEl.hidden = false;
+          suggestEl.querySelectorAll('[data-pp-pick]').forEach((btn) => {
+            btn.addEventListener('mousedown', (e) => {
+              e.preventDefault();
+              const p = filtered[Number(btn.getAttribute('data-pp-pick'))];
+              if (!p) return;
+              selectedProduct = p;
+              searchEl.value = `${p.code ? p.code + ' - ' : ''}${p.name || ''}`;
+              closeSuggest();
+              qtyEl.focus();
+            });
+          });
+        };
+
+        const paintItems = () => {
+          if (!items.length) {
+            bodyEl.innerHTML = `<tr><td colspan="7" class="pp-empty">Os produtos adicionados para produção serão mostrados aqui.</td></tr>`;
+            return;
+          }
+          bodyEl.innerHTML = items.map((it, idx) => `<tr>
+            <td>${esc(it.code || '-')}</td>
+            <td><strong>${esc(it.name || '')}</strong></td>
+            <td class="num">${esc(fmtNum(it.recipes))}</td>
+            <td class="num">${esc(fmtNum(it.yieldTotal))}</td>
+            <td class="num">${esc(money(it.costUnit))}</td>
+            <td class="num">${esc(money(it.costTotal))}</td>
+            <td class="pp-actions"><button class="icon-btn pp-del-btn" type="button" data-pp-del="${idx}" title="Excluir" aria-label="Excluir"><span class="mi">delete</span></button></td>
+          </tr>`).join('');
+          bodyEl.querySelectorAll('[data-pp-del]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              items.splice(Number(btn.getAttribute('data-pp-del')), 1);
+              paintItems();
+            });
+          });
+        };
+
+        const addItem = () => {
+          if (!selectedProduct) {
+            const typed = String(searchEl.value || '').trim();
+            const exact = typed ? findMergedProduct(typed) : null;
+            if (!exact) { toast('Selecione um produto na lista.', 'warn'); searchEl.focus(); return; }
+            selectedProduct = exact;
+          }
+          const recipes = round2(num(qtyEl.value));
+          if (!(recipes > 0)) { toast('Informe a quantidade de receitas.', 'warn'); qtyEl.focus(); return; }
+          if (items.some((it) => norm(it.key) === norm(productKey(selectedProduct)))) {
+            toast('Este produto já foi adicionado à produção.', 'warn');
+            return;
+          }
+          const formula = findFormula(selectedProduct);
+          const yieldPerRecipe = formula ? (num(formula.yieldQty) || 1) : 1;
+          const batchCost = formula ? formulaCost(formula) : num(selectedProduct.cost);
+          const costUnit = yieldPerRecipe > 0 ? batchCost / yieldPerRecipe : 0;
+          items.push({
+            key: productKey(selectedProduct),
+            code: selectedProduct.code || '',
+            name: selectedProduct.name || '',
+            recipes,
+            yieldTotal: round2(yieldPerRecipe * recipes),
+            costUnit: round2(costUnit),
+            costTotal: round2(batchCost * recipes),
+            formulaId: formula ? formula.id : ''
+          });
+          selectedProduct = null;
+          searchEl.value = '';
+          qtyEl.value = '1';
+          closeSuggest();
+          paintItems();
+          searchEl.focus();
+        };
+
+        const processScan = (raw) => {
+          const scanned = String(raw || '').trim();
+          if (!scanned) return;
+          const p = lookupProduct(scanned);
+          if (!p) {
+            toast(`Produto não encontrado para o código "${scanned}".`, 'error');
+            searchEl.value = '';
+            selectedProduct = null;
+            closeSuggest();
+            searchEl.focus();
+            return;
+          }
+          selectedProduct = p;
+          searchEl.value = `${p.code ? p.code + ' - ' : ''}${p.name || ''}`;
+          closeSuggest();
+          if (!(num(qtyEl.value) > 0)) qtyEl.value = '1';
+          addItem();
+        };
+
+        searchEl.addEventListener('click', () => paintSuggest(searchEl.value));
+        searchEl.addEventListener('input', () => { selectedProduct = null; paintSuggest(searchEl.value); });
+        searchEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') { closeSuggest(); return; }
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            const code = String(searchEl.value || '').trim();
+            if (code) processScan(code);
+          }
+        });
+        m.addEventListener('mousedown', (e) => { if (searchField && !searchField.contains(e.target)) closeSuggest(); });
+        qtyEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addItem(); } });
+
+        // Leitor de código de barras (teclado + Enter) quando o foco não está em um campo
+        let scanBuf = '';
+        let scanTimer = null;
+        m.addEventListener('keydown', (e) => {
+          if (e.ctrlKey || e.altKey || e.metaKey) return;
+          if (e.target === searchEl) return;
+          const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
+          if (tag === 'input' || tag === 'textarea' || tag === 'select') { scanBuf = ''; return; }
+          if (e.key === 'Enter') {
+            if (scanBuf.length >= 3) {
+              e.preventDefault();
+              const code = scanBuf;
+              scanBuf = '';
+              clearTimeout(scanTimer);
+              searchEl.focus();
+              processScan(code);
+            }
+            return;
+          }
+          if (e.key.length === 1) {
+            scanBuf += e.key;
+            clearTimeout(scanTimer);
+            scanTimer = setTimeout(() => { scanBuf = ''; }, 500);
+          }
+        });
+
+        addBtn.addEventListener('click', addItem);
+        m.querySelector('#ppImportPreSale').addEventListener('click', () => toast('Nenhuma pré-venda disponível para importar.', 'warn'));
+        m.querySelector('#ppCancel').addEventListener('click', closeModal);
+
+        paintItems();
+        searchEl.focus();
+
+        m.querySelector('#ppSaveProd').addEventListener('click', async () => {
+          if (!items.length) { toast('Adicione pelo menos um produto para produção.', 'warn'); return; }
+          const code = String(codeEl.value || '').trim();
+          const name = String(nameEl.value || '').trim();
+          if (!name) { toast('Informe a descrição da produção.', 'warn'); nameEl.focus(); return; }
+
+          const inputList = arr('productionInputs');
+          const planned = items.map((it) => {
+            const prod = findMergedProduct(it.code || it.name) || { code: it.code || '', name: it.name || '' };
+            const formula = (it.formulaId ? arr('productionFormulas').find((f) => f.id === it.formulaId) : null) || findFormula(prod);
+            const batches = num(it.recipes) || 1;
+            const used = [];
+            for (const ins of (Array.isArray(formula?.insumos) ? formula.insumos : [])) {
+              const rec = inputList.find((x) => x.id === ins.id) || inputList.find((x) => norm(x.name) === norm(ins.name));
+              if (!rec) continue;
+              const want = round2(num(ins.qty) * batches);
+              if (want > 0) used.push({ rec, want });
+            }
+            return { it, prod, used };
+          });
+
+          const totals = new Map();
+          for (const plan of planned) {
+            for (const { rec, want } of plan.used) {
+              totals.set(rec.id, round2((totals.get(rec.id) || 0) + want));
+            }
+          }
+          for (const [recId, want] of totals.entries()) {
+            const rec = inputList.find((x) => x.id === recId);
+            if (!rec) continue;
+            if (num(rec.stock) + 1e-9 < want) {
+              toast(`Estoque insuficiente de "${rec.name}" (disponível ${fmtNum(rec.stock)} ${rec.unit || 'Un'}).`, 'error');
+              return;
+            }
+          }
+
+          const productions = arr('productions');
+          const stockSummary = [];
+          const usedSummary = [];
+          for (const { it, prod, used } of planned) {
+            const key = productKey(prod);
+            applyStockDelta(key, it.yieldTotal);
+            erpProductFor(prod.code || '', prod.name || '').productionStock = true;
+            for (const { rec, want } of used) {
+              rec.stock = round2(num(rec.stock) - want);
+              usedSummary.push(`${rec.name} ${fmtNum(want)}${rec.unit || 'Un'}`);
+            }
+            const updated = findMergedProduct(key);
+            const newStock = updated ? updated.stock : round2(num(prod.stock) + it.yieldTotal);
+            stockSummary.push(`${prod.name}: ${fmtNum(newStock)}`);
+            addStockMove({
+              date: todaySP(), type: 'producao', productCode: prod.code || '', productName: prod.name || '',
+              qty: it.yieldTotal, fromLocation: 'Produção', note: `${code ? 'Produção ' + code + ' - ' : ''}${name}`,
+              user: (arr('users')[0]?.name || '')
+            });
+            productions.push({
+              id: uid('prod'),
+              date: todaySP(),
+              productCode: prod.code || '',
+              productName: prod.name || '',
+              qty: it.yieldTotal,
+              cost: it.costUnit,
+              note: `${code ? 'Produção ' + code + ' - ' : ''}${name}`,
+              inputs: used.map(({ rec, want }) => ({ id: rec.id, code: rec.code || '', name: rec.name, unit: rec.unit || 'Un', qty: want, cost: num(rec.cost) }))
+            });
+          }
+          await saveErp();
+          const extra = usedSummary.length ? ` Insumos baixados: ${usedSummary.join(', ')}.` : '';
+          toast(`Produção registrada. Estoque: ${stockSummary.join(', ')}.${extra}`);
+          closeModal();
+          await renderRoute();
+        });
+      }
+    });
+  }
+
   function openProductForm(prod) {
     const isNew = !prod;
-    const values = isNew ? { code: '', name: '', price: '', promoPrice: 0, cost: 0, wholesalePrice: 0, wholesaleMinQty: 0, stock: 0, minStock: 0, type: 'simples', unitId: '', groupId: '', brandId: '', active: true }
-      : { code: prod.code || '', name: prod.name, price: prod.price, promoPrice: prod.promoPrice || 0, cost: prod.cost || 0, wholesalePrice: prod.wholesalePrice || 0, wholesaleMinQty: prod.wholesaleMinQty || 0, stock: prod.stock || 0, minStock: prod.minStock || 0, type: prod.type || 'simples', unitId: prod.unitId || '', groupId: prod.groupId || '', brandId: prod.brandId || '', active: prod.active !== false };
+    const values = isNew ? { code: '', name: '', price: '', promoPrice: 0, cost: 0, wholesalePrice: 0, wholesaleMinQty: 0, stock: 0, minStock: 0, type: 'simples', unitId: '', groupId: '', brandId: '', active: true, productionStock: false }
+      : { code: prod.code || '', name: prod.name, price: prod.price, promoPrice: prod.promoPrice || 0, cost: prod.cost || 0, wholesalePrice: prod.wholesalePrice || 0, wholesaleMinQty: prod.wholesaleMinQty || 0, stock: prod.stock || 0, minStock: prod.minStock || 0, type: prod.type || 'simples', unitId: prod.unitId || '', groupId: prod.groupId || '', brandId: prod.brandId || '', active: prod.active !== false, productionStock: prod.productionStock === true };
     const fields = [
       { k: 'code', l: 'Código', ph: 'Ex.: DG-001 (vazio = gerar)' },
       { k: 'name', l: 'Nome do produto', req: true },
@@ -1325,7 +2014,8 @@
       { k: 'unitId', l: 'Unidade', t: 'select', opts: () => arr('productUnits').filter((u) => u.active !== false).map((u) => ({ value: u.id, label: `${u.name}${u.abbr ? ` (${u.abbr})` : ''}` })) },
       { k: 'groupId', l: 'Grupo', t: 'select', opts: () => arr('groups').filter((g) => g.active !== false).map((g) => ({ value: g.id, label: g.name })) },
       { k: 'brandId', l: 'Marca', t: 'select', opts: () => arr('brands').filter((b) => b.active !== false).map((b) => ({ value: b.id, label: b.name })) },
-      { k: 'active', l: 'Ativo no PDV', t: 'check', def: true }
+      { k: 'active', l: 'Ativo no PDV', t: 'check', def: true },
+      { k: 'productionStock', l: 'Estoque de produção (somente ERP, oculto no PDV)', t: 'check', def: false }
     ];
     openForm({
       title: isNew ? 'Novo produto' : 'Editar produto', subtitle: 'Nome e preço valem para o PDV; os demais campos ficam no cadastro do ERP.',
@@ -1349,7 +2039,8 @@
         Object.assign(ex, {
           code, name, price: catRec.price, cost: round2(out.cost), promoPrice: round2(out.promoPrice), wholesalePrice: round2(out.wholesalePrice),
           wholesaleMinQty: round2(out.wholesaleMinQty), stock: round2(out.stock), minStock: round2(out.minStock), type: out.type || 'simples',
-          unitId: out.unitId || '', groupId: out.groupId || '', brandId: out.brandId || '', active: catRec.active
+          unitId: out.unitId || '', groupId: out.groupId || '', brandId: out.brandId || '', active: catRec.active,
+          productionStock: !!out.productionStock
         });
         await saveErp();
         toast(isNew ? 'Produto cadastrado.' : 'Produto atualizado.');
@@ -1362,7 +2053,7 @@
     const uiKey = 'produtosScreen';
     const ui = state.ui[uiKey] || (state.ui[uiKey] = { q: '' });
     const actionsEl = ctx.setActions(`<button class="btn primary" type="button" data-new><span class="mi">add</span>Novo produto</button>`);
-    ctx.root.innerHTML = `${hintHtml('info', 'Vitrine do PDV e cadastro do ERP juntos: <strong>nome e preço</strong> valem no PDV; custo, estoque, marca, grupo, tipo e preço atacado ficam no cadastro do ERP.')}
+    ctx.root.innerHTML = `${hintHtml('info', 'Vitrine do PDV e cadastro do ERP juntos: <strong>nome e preço</strong> valem no PDV; custo, estoque, marca, grupo, tipo e preço atacado ficam no cadastro do ERP. Marque um produto como <strong>Estoque de produção</strong> para ocultá-lo do PDV — ele continuará aparecendo somente no ERP.')}
       <div id="prodSummary"></div>
       <div class="card"><div class="card-body">
         <div class="toolbar"><div class="input-search"><span class="mi">search</span><input class="input" id="prodSearch" placeholder="Buscar por código ou nome..." value="${esc(ui.q)}" autocomplete="off"></div><span class="toolbar-count" id="prodCount"></span></div>
@@ -1378,8 +2069,8 @@
         const status = p.active !== false ? '<span class="badge green">Ativo</span>' : '<span class="badge">Inativo</span>';
         const key = productKey(p);
         return `<tr>
-          <td class="nowrap"><strong>${esc(p.code || '—')}</strong>${p.inCatalog ? '' : '<span class="sub">sem cadastro no PDV</span>'}</td>
-          <td><div style="display:flex;align-items:center;gap:10px;"><div style="width:42px;height:42px;border-radius:10px;background:#fff;border:1px solid #eee;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:0 0 42px;">${p.image ? `<img src="${esc(p.image)}" alt="${esc(p.name)}" style="width:100%;height:100%;object-fit:contain;display:block;">` : `<span class="mi" style="font-size:20px;color:#bbb;">inventory_2</span>`}</div><div>${esc(p.name)}${p.type && p.type !== 'simples' ? ` <span class="badge blue">${esc(p.type)}</span>` : ''}</div></div></td>
+          <td class="nowrap"><strong>${esc(p.code || '—')}</strong>${p.inCatalog ? '' : '<span class="sub">sem cadastro no PDV</span>'}${p.productionStock ? '<span class="sub">oculto no PDV · somente ERP</span>' : ''}</td>
+          <td><div style="display:flex;align-items:center;gap:10px;"><div style="width:42px;height:42px;border-radius:10px;background:#fff;border:1px solid #eee;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:0 0 42px;">${p.image ? `<img src="${esc(p.image)}" alt="${esc(p.name)}" style="width:100%;height:100%;object-fit:contain;display:block;">` : `<span class="mi" style="font-size:20px;color:#bbb;">inventory_2</span>`}</div><div>${esc(p.name)}${p.type && p.type !== 'simples' ? ` <span class="badge blue">${esc(p.type)}</span>` : ''}${p.productionStock ? ' <span class="badge blue">Estoque de produção</span>' : ''}</div></div></td>
           <td class="num strong">${esc(money(p.price))}</td>
           <td class="num">${num(p.promoPrice) > 0 ? esc(money(p.promoPrice)) : '—'}</td>
           <td class="num">${num(p.cost) > 0 ? esc(money(p.cost)) : '—'}</td>
@@ -1392,10 +2083,12 @@
       if (!filtered.length) body.innerHTML = `<tr><td colspan="9"><div class="empty"><span class="mi">inventory_2</span><strong>Nenhum produto encontrado.</strong><p>${list.length ? 'Tente outro termo de busca.' : 'Cadastre o primeiro produto no botão acima.'}</p></div></td></tr>`;
       ctx.root.querySelector('#prodCount').textContent = `${filtered.length} de ${list.length} produto(s)`;
       const active = list.filter((p) => p.active !== false);
+      const inPdv = active.filter((p) => !p.productionStock).length;
+      const onlyErp = active.filter((p) => p.productionStock).length;
       const lowCount = active.filter((p) => num(p.stock) <= 0 || (num(p.minStock) > 0 && num(p.stock) <= num(p.minStock))).length;
       const stockValue = sumBy(list, (p) => num(p.stock) * (num(p.cost) || num(p.price)));
       ctx.root.querySelector('#prodSummary').innerHTML = kpiGrid([
-        { label: 'Produtos', value: String(list.length), sub: `${active.length} ativo(s) no PDV`, icon: 'inventory_2' },
+        { label: 'Produtos', value: String(list.length), sub: `${inPdv} ativo(s) no PDV${onlyErp ? ` • ${onlyErp} só no ERP` : ''}`, icon: 'inventory_2' },
         { label: 'Valor em estoque', value: money(stockValue), sub: 'estoque × custo (ou preço)', icon: 'savings', tone: 'green' },
         { label: 'Alertas de estoque', value: String(lowCount), sub: 'zerados ou abaixo do mínimo', icon: 'warning', tone: lowCount ? 'red' : '' },
         { label: 'Preço médio', value: money(active.length ? sumBy(active, (p) => p.price) / active.length : 0), sub: 'dos produtos ativos', icon: 'sell', tone: 'blue' }
@@ -1852,6 +2545,496 @@
     const max = Math.max(...list.map((d) => num(d.value)), 1);
     return `<div class="h-bars">${list.map((d) => `<div class="h-row"><span class="h-name" title="${esc(d.label)}">${esc(d.label)}</span><div class="h-track"><div class="h-fill" style="width:${Math.max(2, Math.round((num(d.value) / max) * 100))}%"></div></div><span class="h-val">${esc(d.valueText ?? money(d.value))}</span></div>`).join('')}</div>`;
   }
+  let chart3dSeq = 0;
+  function shortMoney(v) {
+    const n = num(v);
+    if (n >= 1000000) return `R$ ${(n / 1000000).toFixed(1).replace('.', ',')} mi`;
+    if (n >= 1000) return `R$ ${(n / 1000).toFixed(1).replace('.', ',')} mil`;
+    return `R$ ${Math.round(n)}`;
+  }
+  function bars3dHtml(data, opts = {}) {
+    const list = (data || []).filter((d) => d && d.label !== undefined);
+    if (!list.length) return '<div class="chart-empty"><span class="mi">bar_chart</span>Sem dados no período.</div>';
+    const W = 720, H = opts.height || 210, L = 34, R = 18, T = 34, B = opts.bottom || 50;
+    const innerW = W - L - R, innerH = H - T - B, baseline = T + innerH;
+    const max = Math.max(...list.map((d) => num(d.value)), 1);
+    const slot = innerW / Math.max(list.length, 1);
+    const barW = Math.min(opts.maxBarWidth || 62, slot * 0.5);
+    const dx = list.length > 6 ? 3.5 : 6, dy = -Math.max(2.5, dx * 0.8);
+    const gid = `b3d-${++chart3dSeq}`;
+    const grid = [0, 0.5, 1].map((f) => {
+      const gy = baseline - f * innerH;
+      return `<line x1="${L}" y1="${gy.toFixed(1)}" x2="${W - R}" y2="${gy.toFixed(1)}" class="gc-grid"/>`;
+    }).join('');
+    const bars = list.map((d, i) => {
+      const val = Math.max(0, num(d.value));
+      const cx = L + slot * (i + 0.5);
+      const bh = val > 0 ? Math.max(5, (val / max) * innerH) : 0;
+      const x = cx - barW / 2, y = baseline - bh;
+      const label = d.shortLabel ?? d.label;
+      const full = d.fullLabel || d.label;
+      const valText = d.valueText ?? fmtNum(val);
+      const bar = val > 0 ? `
+        <ellipse cx="${(cx + dx / 2).toFixed(1)}" cy="${(baseline + 3).toFixed(1)}" rx="${(barW * 0.58).toFixed(1)}" ry="4.5" class="b3d-shadow"/>
+        <polygon points="${x.toFixed(1)},${y.toFixed(1)} ${(x + dx).toFixed(1)},${(y + dy).toFixed(1)} ${(x + barW + dx).toFixed(1)},${(y + dy).toFixed(1)} ${(x + barW).toFixed(1)},${y.toFixed(1)}" class="b3d-top"/>
+        <polygon points="${(x + barW).toFixed(1)},${y.toFixed(1)} ${(x + barW + dx).toFixed(1)},${(y + dy).toFixed(1)} ${(x + barW + dx).toFixed(1)},${(baseline + dy).toFixed(1)} ${(x + barW).toFixed(1)},${baseline.toFixed(1)}" class="b3d-side"/>
+        <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="url(#${gid})" class="b3d-front"><title>${esc(full)}: ${esc(valText)}</title></rect>
+        <text x="${cx.toFixed(1)}" y="${(y + dy - 8).toFixed(1)}" text-anchor="middle" class="b3d-value">${esc(valText)}</text>` : '';
+      return `<g class="b3d-group">${bar}<text x="${cx.toFixed(1)}" y="${(baseline + 20).toFixed(1)}" text-anchor="middle" class="b3d-label"><title>${esc(full)}</title>${esc(label)}</text></g>`;
+    }).join('');
+    return `<svg class="bars3d" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.ariaLabel || 'Gráfico de colunas 3D')}"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9a5c"/><stop offset="0.5" stop-color="#f05400"/><stop offset="1" stop-color="#c43a06"/></linearGradient></defs>${grid}${bars}</svg>`;
+  }
+  function hbars3dHtml(data) {
+    const list = (data || []).filter((d) => d && num(d.value) > 0);
+    if (!list.length) return '<div class="chart-empty"><span class="mi">bar_chart</span>Sem dados no período.</div>';
+    const W = 720, labelW = 152, valW = 154, rowH = 42, top = 12;
+    const plotX = labelW + 4;
+    const dx = 7, dy = -5;
+    const plotW = W - plotX - valW - dx - 14;
+    const H = top + list.length * rowH + 12;
+    const max = Math.max(...list.map((d) => num(d.value)), 1);
+    const gid = `hb3d-${++chart3dSeq}`;
+    const rows = list.map((d, i) => {
+      const y = top + i * rowH + 14;
+      const w = Math.max(8, (num(d.value) / max) * plotW);
+      const valText = d.valueText ?? money(d.value);
+      const label = d.shortLabel ?? shortText(d.label, 21);
+      return `<g class="hb3d-item">
+        <title>${esc(d.label)}: ${esc(valText)}</title>
+        <text x="0" y="${(y + 11).toFixed(1)}" class="hb3d-name">${esc(label)}</text>
+        <rect x="${plotX}" y="${y}" width="${(plotW + dx).toFixed(1)}" height="14" rx="4" class="hb3d-track"/>
+        <polygon points="${plotX},${y} ${plotX + dx},${y + dy} ${(plotX + w + dx).toFixed(1)},${y + dy} ${(plotX + w).toFixed(1)},${y}" class="hb3d-top"/>
+        <polygon points="${(plotX + w).toFixed(1)},${y} ${(plotX + w + dx).toFixed(1)},${y + dy} ${(plotX + w + dx).toFixed(1)},${y + 14 + dy} ${(plotX + w).toFixed(1)},${y + 14}" class="hb3d-side"/>
+        <rect x="${plotX}" y="${y}" width="${w.toFixed(1)}" height="14" rx="2.5" fill="url(#${gid})" class="hb3d-front"/>
+        <text x="${W - 2}" y="${(y + 11).toFixed(1)}" text-anchor="end" class="hb3d-val">${esc(valText)}</text>
+      </g>`;
+    }).join('');
+    return `<svg class="hbars3d" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico de barras 3D"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9a5c"/><stop offset="0.5" stop-color="#f05400"/><stop offset="1" stop-color="#c43a06"/></linearGradient></defs>${rows}</svg>`;
+  }
+  function growthChartHtml(series) {
+    const list = (series || []).filter(Boolean);
+    if (!list.length || !list.some((d) => num(d.cumulative) > 0)) return '<div class="chart-empty"><span class="mi">show_chart</span>Sem valores recebidos no período.</div>';
+    const W = 720, H = 250, L = 56, R = 18, T = 28, B = 36;
+    const innerW = W - L - R, innerH = H - T - B, baseline = T + innerH;
+    const max = Math.max(...list.map((d) => Math.max(num(d.value), num(d.cumulative))), 1);
+    const x = (i) => (list.length === 1 ? L + innerW / 2 : L + (i / (list.length - 1)) * innerW);
+    const y = (v) => T + innerH - (num(v) / max) * innerH;
+    const slot = innerW / Math.max(list.length, 1);
+    const barW = Math.min(24, Math.max(5, slot * 0.55));
+    const dx = list.length > 16 ? 2.4 : 4.5, dy = -Math.max(1.8, dx * 0.8);
+    const gid = `g3d-${++chart3dSeq}`;
+    const grid = [0, 0.25, 0.5, 0.75, 1].map((f) => {
+      const gy = baseline - f * innerH;
+      return `<line x1="${L}" y1="${gy.toFixed(1)}" x2="${W - R}" y2="${gy.toFixed(1)}" class="gc-grid"/><text x="${L - 8}" y="${(gy + 3).toFixed(1)}" class="gc-axis" text-anchor="end">${esc(shortMoney(max * f))}</text>`;
+    }).join('');
+    const bars = list.map((d, i) => {
+      const val = Math.max(0, num(d.value));
+      if (val <= 0) return '';
+      const cx = x(i), bh = Math.max(4, (val / max) * innerH);
+      const bx = cx - barW / 2, by = baseline - bh;
+      return `<g class="gc-bar3d"><polygon points="${bx.toFixed(1)},${by.toFixed(1)} ${(bx + dx).toFixed(1)},${(by + dy).toFixed(1)} ${(bx + barW + dx).toFixed(1)},${(by + dy).toFixed(1)} ${(bx + barW).toFixed(1)},${by.toFixed(1)}" class="b3d-top"/><polygon points="${(bx + barW).toFixed(1)},${by.toFixed(1)} ${(bx + barW + dx).toFixed(1)},${(by + dy).toFixed(1)} ${(bx + barW + dx).toFixed(1)},${(baseline + dy).toFixed(1)} ${(bx + barW).toFixed(1)},${baseline.toFixed(1)}" class="b3d-side"/><rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="url(#${gid})" class="b3d-front"><title>${esc(d.label)}: recebido ${esc(money(d.value))}</title></rect></g>`;
+    }).join('');
+    const pts = list.map((d, i) => `${x(i).toFixed(1)},${y(d.cumulative).toFixed(1)}`).join(' ');
+    const dots = list.map((d, i) => {
+      const cx = x(i), cy = y(d.cumulative);
+      return `<g class="gc-dot3d"><circle cx="${(cx + 1.4).toFixed(1)}" cy="${(cy + 2.2).toFixed(1)}" r="4.6" class="gc-dot-shadow"/><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" class="gc-dot"/><circle cx="${(cx - 1.3).toFixed(1)}" cy="${(cy - 1.4).toFixed(1)}" r="1.4" class="gc-dot-shine"/><title>${esc(d.label)}: acumulado ${esc(money(d.cumulative))}</title></g>`;
+    }).join('');
+    const step = Math.max(1, Math.ceil(list.length / 12));
+    const labels = list.map((d, i) => (i % step === 0 || i === list.length - 1) ? `<text x="${x(i).toFixed(1)}" y="${H - 10}" class="gc-axis" text-anchor="middle">${esc(d.label)}</text>` : '').join('');
+    return `<div class="growth-wrap"><svg class="growth-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Crescimento do valor recebido em 3D"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9a5c"/><stop offset="0.5" stop-color="#f05400"/><stop offset="1" stop-color="#c43a06"/></linearGradient></defs>${grid}${bars}<polyline points="${pts}" class="gc-line-shadow" transform="translate(2,3)"/><polyline points="${pts}" class="gc-line"/>${dots}${labels}</svg><div class="growth-legend"><span><i class="lg-bar"></i>Recebido no período (3D)</span><span><i class="lg-line"></i>Acumulado (crescimento)</span></div></div>`;
+  }
+  function brasilMapHtml(points) {
+    const M = window.DAGGO_BRASIL_MAPA;
+    if (!M || !M.states) return '<div class="chart-empty"><span class="mi">public</span>Mapa do Brasil indisponível no momento.</div>';
+    const list = Array.isArray(points) ? points : [];
+    const ufs = new Set(list.map((p) => String(p.uf || '').toUpperCase()).filter(Boolean));
+    const entries = Object.entries(M.states);
+    const extrude = entries.map(([uf, d]) => `<path d="${d}" class="br-state${ufs.has(String(uf).toUpperCase()) ? ' has-sales' : ''}"/>`).join('');
+    const paths = entries.map(([uf, d]) => { const has = ufs.has(String(uf).toUpperCase()); return `<path d="${d}" class="br-state${has ? ' has-sales' : ''}" data-uf="${esc(uf)}"><title>${esc(uf)}${has ? ' — vendas registradas' : ''}</title></path>`; }).join('');
+    const b = M.bounds || { lonMin: -74, lonMax: -34, latMin: -34, latMax: 6 };
+    const sx = 580 / Math.max(1, num(b.lonMax) - num(b.lonMin));
+    const sy = 580 / Math.max(1, num(b.latMax) - num(b.latMin));
+    const markers = list.map((p) => {
+      if (!Array.isArray(p.coord) || !p.coord.length) return '';
+      const lat = num(p.coord[0]), lon = num(p.coord[1]);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return '';
+      const mx = 10 + (lon - num(b.lonMin)) * sx;
+      const my = 10 + (num(b.latMax) - lat) * sy;
+      const r = 4.5 + Math.min(7, Math.sqrt(Math.max(1, num(p.qtd))) * 2.2);
+      return `<g class="br-marker"><ellipse cx="${(mx + 2.5).toFixed(1)}" cy="${(my + r * 0.8).toFixed(1)}" rx="${(r * 0.8).toFixed(1)}" ry="${(r * 0.32).toFixed(1)}" class="br-pin-shadow"/><circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="${(r + 2).toFixed(1)}" class="br-pulse"/><circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="${Math.max(3.2, r - 1.5).toFixed(1)}" fill="url(#brPinGrad)" class="br-dot"><title>${esc(p.label)}: ${esc(p.qtdText || `${p.qtd} venda(s)`)} · ${esc(money(p.total))}</title></circle><circle cx="${(mx - r * 0.26).toFixed(1)}" cy="${(my - r * 0.3).toFixed(1)}" r="${Math.max(1, r * 0.22).toFixed(1)}" class="br-pin-shine"/></g>`;
+    }).join('');
+    const noCoord = list.filter((p) => !Array.isArray(p.coord) || !p.coord.length).length;
+    return `<div class="brasil-map-wrap"><svg class="brasil-map" viewBox="${esc(M.viewBox || '0 0 600 600')}" role="img" aria-label="Mapa do Brasil em 3D com as cidades onde já vendemos"><defs><linearGradient id="brStateBase" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf3ee"/><stop offset="1" stop-color="#d9c0b1"/></linearGradient><linearGradient id="brStateSales" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb37d"/><stop offset="0.55" stop-color="#f05400"/><stop offset="1" stop-color="#9c2908"/></linearGradient><radialGradient id="brPinGrad" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#ffd1ae"/><stop offset="0.45" stop-color="#f05400"/><stop offset="1" stop-color="#8e2206"/></radialGradient></defs><g class="br-extrude" transform="translate(5,6)">${extrude}</g><g class="br-body">${paths}</g>${markers}</svg></div>${noCoord ? `<div class="ph-note" style="text-align:center">${noCoord} cidade(s) sem localização no mapa.</div>` : ''}`;
+  }
+
+  function podium3dHtml(items) {
+    const list = (items || []).filter((it) => it && num(it.value) > 0).slice(0, 4);
+    if (!list.length) return '';
+    const max = Math.max(...list.map((it) => num(it.value)), 1);
+    return `<div class="podium3d">${list.map((it, idx) => {
+      const h = 42 + Math.round((num(it.value) / max) * 90);
+      return `<div class="pd-col${idx === 0 ? ' pd-first' : ''}">
+        <span class="pd-value">${esc(it.valueText ?? fmtNum(it.value))}</span>
+        <div class="pd-bar" style="height:${h}px"><span class="pd-shine"></span></div>
+        <div class="pd-name" title="${esc(it.fullLabel || it.label)}">${esc(it.label)}</div>
+      </div>`;
+    }).join('')}</div>`;
+  }
+  function hbarsProHtml(data) {
+    const list = (data || []).filter((d) => d && num(d.value) > 0);
+    if (!list.length) return '<div class="chart-empty"><span class="mi">bar_chart</span>Sem dados no período.</div>';
+    const max = Math.max(...list.map((d) => num(d.value)), 1);
+    return `<div class="hbars3d">${list.map((d, i) => {
+      const pct = Math.max(6, Math.round((num(d.value) / max) * 94));
+      const sub = d.subText ? `<small>${esc(d.subText)}</small>` : '';
+      return `<div class="hb3d-row">
+        <div class="hb3d-head">
+          <span class="hb3d-name" title="${esc(d.label)}"><i class="hb3d-rank">${i + 1}</i>${esc(d.label)}</span>
+          <span class="hb3d-val">${esc(d.valueText ?? money(d.value))}${sub}</span>
+        </div>
+        <div class="hb3d-track"><div class="hb3d-bar" style="width:${pct}%"><span class="hb3d-gloss"></span></div></div>
+      </div>`;
+    }).join('')}</div>`;
+  }
+  function glowBarsProHtml(data, opts = {}) {
+    const all = (data || []).filter((d) => d && num(d.value) > 0);
+    if (!all.length) return '<div class="chart-empty"><span class="mi">location_on</span>Sem cidades com vendas no período.</div>';
+    const list = all.slice(0, 10);
+    const max = Math.max(...list.map((d) => num(d.value)), 1);
+    const total = all.reduce((a, d) => a + num(d.value), 0) || 1;
+    const periodTxt = opts.periodLabel ? (opts.periodLabel === 'todo o histórico' ? 'em todo o histórico' : `nos ${opts.periodLabel}`) : 'no período';
+    return `<div class="gbars">${list.map((d, i) => {
+      const val = num(d.value);
+      const pct = Math.max(8, Math.min(88, Math.round((val / max) * 88)));
+      const share = Math.max(1, Math.round((val / total) * 100));
+      const sub = d.subText ? `<small>${esc(d.subText)}</small>` : '';
+      return `<div class="gb-row">
+        <div class="gb-head">
+          <span class="gb-name"><i class="gb-rank">${i + 1}</i>${esc(d.label)}</span>
+          <span class="gb-val">${esc(d.valueText ?? money(val))}${sub}</span>
+        </div>
+        <div class="gb-track"><div class="gb-rail">
+          <div class="gb-fill" style="width:${pct}%"><span class="gb-gloss"></span></div>
+          <span class="gb-badge" style="left:${pct}%" title="${share}% do total do período">${share}%</span>
+        </div></div>
+      </div>`;
+    }).join('')}</div>
+    <div class="qbars-foot"><p class="qbars-desc">Participação de cada cidade no total vendido ${esc(periodTxt)}, ordenadas pelo valor.</p><div class="qbars-total"><span class="mi">payments</span><span><strong>${esc(money(total))}</strong> em ${all.length} cidade(s)</span></div></div>`;
+  }
+  function qtyBarsProHtml(data, opts = {}) {
+    const list = (data || []).filter((d) => d && num(d.value) > 0).slice(0, 10);
+    if (!list.length) return '<div class="chart-empty"><span class="mi">inventory_2</span>Sem dados no período.</div>';
+    const W = 680, H = 382, L = 48, R = 18, T = 46, B = 120;
+    const innerW = W - L - R, innerH = H - T - B, baseline = T + innerH;
+    const maxVal = Math.max(...list.map((d) => num(d.value)), 1);
+    const target = maxVal / 4;
+    const pow = Math.pow(10, Math.floor(Math.log10(Math.max(target, 1e-9))));
+    const rawStep = [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= target) || target;
+    const tickStep = Math.max(1, Number.isInteger(rawStep) ? rawStep : Math.ceil(rawStep));
+    const axisMax = Math.max(tickStep, Math.ceil(maxVal / tickStep) * tickStep);
+    const ticks = [];
+    for (let v = 0; v <= axisMax + 1e-9; v += tickStep) ticks.push(v);
+    const y = (v) => baseline - (num(v) / axisMax) * innerH;
+    const n = list.length;
+    const slot = innerW / n;
+    const compact = slot < 100;
+    const bw = Math.min(58, Math.max(14, slot * (n > 5 ? 0.56 : 0.58)));
+    const seq = ++chart3dSeq;
+    const p = `qb${seq}`;
+    const c = { base: '#f05400', light: '#ffb37d', dark: '#7a1f03', cap: '#ffc08e' };
+    const defs = list.map((d, i) => {
+      return `<linearGradient id="${p}-b${i}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${c.dark}"/><stop offset="0.2" stop-color="${c.light}"/><stop offset="0.48" stop-color="${c.base}"/><stop offset="0.82" stop-color="${c.dark}"/><stop offset="1" stop-color="${c.dark}"/></linearGradient>
+        <linearGradient id="${p}-r${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.light}" stop-opacity="0.42"/><stop offset="1" stop-color="${c.base}" stop-opacity="0"/></linearGradient>`;
+    }).join('');
+    const grid = ticks.map((t) => {
+      const gy = y(t);
+      return `<line x1="${L}" y1="${gy.toFixed(1)}" x2="${W - R}" y2="${gy.toFixed(1)}" class="q3d-grid"/><text x="${L - 8}" y="${(gy + 3.5).toFixed(1)}" text-anchor="end" class="q3d-axis">${esc(fmtNum(t))}</text>`;
+    }).join('');
+    const maxChars = compact ? 10 : 16;
+    const bars = list.map((d, i) => {
+      const cx = L + slot * (i + 0.5);
+      const val = num(d.value);
+      const bh = Math.max(6, (val / axisMax) * innerH);
+      const topY = baseline - bh;
+      const x0 = cx - bw / 2;
+      const ry = Math.min(6, bw * 0.18);
+      const reflH = Math.min(bh * 0.55, 40);
+      const name = String(d.label || '');
+      const words = name.split(/\s+/);
+      const lines = [];
+      let cur = '';
+      for (const w of words) {
+        if (lines.length >= 3) break;
+        const word = w.length > maxChars ? w.slice(0, maxChars - 1) + '…' : w;
+        const cand = cur ? `${cur} ${word}` : word;
+        if (cand.length > maxChars && cur) { lines.push(cur); cur = word; } else cur = cand;
+      }
+      if (cur && lines.length < 3) lines.push(cur);
+      if (!lines.length) lines.push('/');
+      if (lines.length === 1 && name.length > maxChars) lines[0] = lines[0].slice(0, maxChars - 1) + '…';
+      const nameSvg = lines.map((ln, li) => `<text x="${cx.toFixed(1)}" y="${(baseline + 60 + li * 13).toFixed(1)}" text-anchor="middle" class="q3d-name${compact ? ' q3d-name-sm' : ''}">${esc(ln)}</text>`).join('');
+      return `<g class="q3d-bar">
+        <title>${esc(name)}: ${esc(fmtNum(val))} un.</title>
+        <rect x="${x0.toFixed(1)}" y="${(baseline + 5).toFixed(1)}" width="${bw.toFixed(1)}" height="${reflH.toFixed(1)}" rx="${(bw * 0.18).toFixed(1)}" fill="url(#${p}-r${i})" class="q3d-refl"/>
+        <ellipse cx="${cx.toFixed(1)}" cy="${baseline.toFixed(1)}" rx="${(bw / 2).toFixed(1)}" ry="${ry.toFixed(1)}" fill="${c.dark}"/>
+        <rect x="${x0.toFixed(1)}" y="${topY.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" fill="url(#${p}-b${i})"/>
+        <ellipse cx="${cx.toFixed(1)}" cy="${topY.toFixed(1)}" rx="${(bw / 2).toFixed(1)}" ry="${ry.toFixed(1)}" fill="${c.cap}"/>
+        <ellipse cx="${(cx - bw * 0.16).toFixed(1)}" cy="${(topY - ry * 0.18).toFixed(1)}" rx="${(bw * 0.18).toFixed(1)}" ry="${(ry * 0.3).toFixed(1)}" fill="rgba(255,255,255,.38)"/>
+        <text x="${cx.toFixed(1)}" y="${(topY - ry - 9).toFixed(1)}" text-anchor="middle" class="q3d-val${compact ? ' q3d-val-sm' : ''}" fill="#ffb37d">${esc(fmtNum(val))} un.</text>
+        ${nameSvg}
+      </g>`;
+    }).join('');
+    const totalTxt = opts.total === undefined ? '' : `<div class="qbars-total"><span class="mi">shopping_bag</span><span><strong>${esc(fmtNum(opts.total))}</strong> produtos vendidos no período</span></div>`;
+    const descTxt = opts.periodLabel ? `Ranking dos ${n} produtos mais vendidos ${opts.periodLabel === 'todo o histórico' ? 'de todo o histórico' : `nos ${opts.periodLabel}`}, ordenados pela quantidade de unidades vendidas.` : `Ranking dos ${n} produtos mais vendidos no período, ordenados pela quantidade de unidades vendidas.`;
+    return `<div class="qbars-wrap"><svg class="qbars3d" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Top ${n} produtos mais vendidos por quantidade">
+      <defs>${defs}</defs>
+      ${grid}
+      ${bars}
+    </svg>
+    <div class="qbars-foot"><p class="qbars-desc">${esc(descTxt)}</p>${totalTxt}</div></div>`;
+  }
+  function growthProHtml(series) {
+    const list = (series || []).filter(Boolean);
+    if (!list.length || !list.some((d) => num(d.cumulative) > 0)) return '<div class="chart-empty"><span class="mi">show_chart</span>Sem valores recebidos no período.</div>';
+    const W = 900, H = 380, L = 66, R = 48, T = 42, B = 50;
+    const innerW = W - L - R, innerH = H - T - B, baseline = T + innerH;
+    const max = Math.max(...list.map((d) => Math.max(num(d.value), num(d.cumulative))), 1);
+    const x = (i) => (list.length === 1 ? L + innerW / 2 : L + (i / (list.length - 1)) * innerW);
+    const y = (v) => T + innerH - (num(v) / max) * innerH;
+    const slot = innerW / Math.max(list.length, 1);
+    const barW = Math.min(20, Math.max(5, slot * 0.36));
+    const dx = Math.min(4.5, Math.max(1.6, slot * 0.12)), dy = -Math.max(1.4, dx * 0.72);
+    const seq = ++chart3dSeq;
+    const p = `gp${seq}`;
+    const gid = `${p}-bar`, areaId = `${p}-area`, lineId = `${p}-line`, bgId = `${p}-bg`, glowId = `${p}-glow`, haloId = `${p}-halo`, blurId = `${p}-blur`;
+    const allPts = list.map((d, i) => ({ x: x(i), y: y(d.cumulative), d }));
+    const firstActive = Math.max(0, allPts.findIndex((pt) => num(pt.d.cumulative) > 0));
+    const pts = allPts.slice(firstActive > 0 ? firstActive - 1 : 0);
+    const end = pts[pts.length - 1];
+    const prev = pts.length > 1 ? pts[pts.length - 2] : { x: end.x - 1, y: end.y + 1 };
+    let ang = Math.atan2(end.y - prev.y, end.x - prev.x);
+    if (!Number.isFinite(ang) || Math.hypot(end.x - prev.x, end.y - prev.y) < 2) ang = -Math.PI / 4;
+    const dirX = Math.cos(ang), dirY = Math.sin(ang);
+    const perpX = -dirY, perpY = dirX;
+    const tipLen = 16, tipW = 7;
+    const tipX = Math.min(W - 18, Math.max(L + 12, end.x + dirX * tipLen));
+    const tipY = Math.max(16, end.y + dirY * tipLen);
+    const baseX = tipX - dirX * (tipLen + 2), baseY = tipY - dirY * (tipLen + 2);
+    const arrowPts = `${tipX.toFixed(1)},${tipY.toFixed(1)} ${(baseX + perpX * tipW).toFixed(1)},${(baseY + perpY * tipW).toFixed(1)} ${(baseX - perpX * tipW).toFixed(1)},${(baseY - perpY * tipW).toFixed(1)}`;
+
+    // fundo escuro com brilho quente (mesma atmosfera da imagem de referência)
+    const streaks = Array.from({ length: 18 }, (_, i) => {
+      const sx = 14 + ((i * 71) % (W - 34));
+      const sw = i % 5 === 0 ? 5 : 2;
+      const op = 0.035 + ((i * 11) % 7) * 0.015;
+      return `<rect x="${sx}" y="0" width="${sw}" height="${H}" fill="url(#${p}-streak)" opacity="${op.toFixed(3)}"/>`;
+    }).join('');
+    const beams = [0.24, 0.52, 0.76, 0.9].map((f, i) =>
+      `<rect x="${(W * f).toFixed(1)}" y="0" width="${9 + (i % 2) * 6}" height="${H}" fill="url(#${p}-streak)" opacity="${(0.08 + i * 0.025).toFixed(3)}" filter="url(#${blurId})"/>`
+    ).join('');
+    // barras de volume discretas na base
+    const hedge = Array.from({ length: 64 }, (_, i) => {
+      const hx = L - 22 + (i / 63) * (innerW + 44);
+      const wave = 0.2 + 0.34 * Math.abs(Math.sin(i * 1.37)) + 0.46 * Math.abs(Math.sin(i * 0.41 + 0.8));
+      const hh = 8 + wave * 58;
+      const op = 0.05 + 0.24 * Math.abs(Math.sin(i * 0.9 + 0.3)) * (0.3 + 0.7 * (i / 63));
+      return `<rect x="${hx.toFixed(1)}" y="${(baseline - hh).toFixed(1)}" width="${i % 6 === 0 ? 4 : (i % 4 === 0 ? 3 : 2)}" height="${hh.toFixed(1)}" rx="1.2" fill="url(#${p}-vol)" opacity="${op.toFixed(3)}"/>`;
+    }).join('');
+    const grid = [0, 0.25, 0.5, 0.75, 1].map((f) => {
+      const gy = baseline - f * innerH;
+      return `<line x1="${L}" y1="${gy.toFixed(1)}" x2="${W - R}" y2="${gy.toFixed(1)}" class="g3d-grid-line${f === 0 ? ' g3d-base' : ''}"/><text x="${L - 12}" y="${(gy + 3.5).toFixed(1)}" class="g3d-axis" text-anchor="end">${esc(shortMoney(max * f))}</text>`;
+    }).join('');
+    const vgrid = Array.from({ length: 9 }, (_, i) => {
+      const gx = L + (innerW / 8) * i;
+      return `<line x1="${gx.toFixed(1)}" y1="${T}" x2="${gx.toFixed(1)}" y2="${baseline}" class="g3d-grid-line g3d-vline"/>`;
+    }).join('');
+    const linePts = pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ');
+    const areaPath = pts.length > 1
+      ? `<path d="M${pts[0].x.toFixed(1)},${baseline.toFixed(1)} L${pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' L')} L${pts[pts.length - 1].x.toFixed(1)},${baseline.toFixed(1)} Z" fill="url(#${areaId})" class="g3d-area"/>`
+      : '';
+    let trend = '';
+    if (list.length > 2) {
+      const n = list.length;
+      const sumX = (n * (n - 1)) / 2;
+      const sumY = list.reduce((a, d) => a + num(d.cumulative), 0);
+      const sumXY = list.reduce((a, d, i) => a + i * num(d.cumulative), 0);
+      const sumXX = list.reduce((a, _d, i) => a + i * i, 0);
+      const den = n * sumXX - sumX * sumX;
+      if (den) {
+        const m = (n * sumXY - sumX * sumY) / den;
+        const b = (sumY - m * sumX) / n;
+        const ty1 = y(Math.max(0, b));
+        const ty2 = y(Math.max(0, m * (n - 1) + b));
+        trend = `<line x1="${x(0).toFixed(1)}" y1="${ty1.toFixed(1)}" x2="${x(n - 1).toFixed(1)}" y2="${ty2.toFixed(1)}" class="g3d-trend"/>`;
+      }
+    }
+    // selos com seta ↗ e etiquetas de valor ao longo da linha (como na referência)
+    const marked = pts.map((pt, i) => ({ pt, i })).filter((o) => num(o.pt.d.value) > 0).slice(-3);
+    const badges = marked.map(({ pt }) => {
+      const bx = Math.max(L + 18, Math.min(W - R - 18, pt.x + 16));
+      const by = Math.max(T + 20, Math.min(baseline - 14, pt.y + 30));
+      const chipLabel = money(pt.d.cumulative);
+      const cw = Math.max(64, chipLabel.length * 6.2 + 18);
+      let cx = bx + 18;
+      if (cx + cw > W - 18) cx = bx - cw - 18;
+      if (cx < 12) cx = 12;
+      const cy = Math.max(8, Math.min(H - 32, by - 10.5));
+      return `<g class="g3d-chip-wrap"><title>${esc(pt.d.label)}: recebido ${esc(money(pt.d.value))} • acumulado ${esc(chipLabel)}</title><rect x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" width="${cw.toFixed(1)}" height="21" rx="6" class="g3d-chip"/><text x="${(cx + cw / 2).toFixed(1)}" y="${(cy + 14.2).toFixed(1)}" text-anchor="middle" class="g3d-chip-text">${esc(chipLabel)}</text></g>`;
+    }).join('');
+    const endPoint = `<g class="g3d-end-point" transform="translate(${end.x.toFixed(1)},${end.y.toFixed(1)})">
+      <circle r="26" fill="url(#${haloId})" class="g3d-end-halo"/>
+      <circle r="7" class="g3d-point-glow"/>
+      <circle r="3.2" class="g3d-point-core"/>
+      <circle cx="-1" cy="-1" r="1.05" class="g3d-point-shine"/>
+    </g>`;
+    const step = Math.max(1, Math.ceil(list.length / 8));
+    const labels = list.map((d, i) => {
+      const isLast = i === list.length - 1;
+      if (i % step !== 0 && !isLast) return '';
+      if (!isLast && (list.length - 1 - i) < step && i % step === 0 && i !== 0) return '';
+      return `<text x="${x(i).toFixed(1)}" y="${H - 14}" class="g3d-axis" text-anchor="middle">${esc(d.label)}</text>`;
+    }).join('');
+    return `<div class="growth-wrap">
+      <svg class="growth-chart growth-futuristic" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Gráfico futurista do valor recebido com seta de crescimento">
+        <defs>
+          <linearGradient id="${bgId}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#060505"/><stop offset="0.42" stop-color="#0f0b09"/><stop offset="1" stop-color="#20130b"/></linearGradient>
+          <radialGradient id="${p}-glowbg" cx="76%" cy="54%" r="70%"><stop offset="0" stop-color="#f97316" stop-opacity="0.34"/><stop offset="0.42" stop-color="#e64a0f" stop-opacity="0.14"/><stop offset="1" stop-color="#f05400" stop-opacity="0"/></radialGradient>
+          <radialGradient id="${p}-glowbg2" cx="10%" cy="90%" r="62%"><stop offset="0" stop-color="#b3260a" stop-opacity="0.22"/><stop offset="1" stop-color="#b3260a" stop-opacity="0"/></radialGradient>
+          <linearGradient id="${p}-streak" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb37d" stop-opacity="0"/><stop offset="0.34" stop-color="#ff8a2a" stop-opacity="0.8"/><stop offset="0.72" stop-color="#f05400" stop-opacity="0.45"/><stop offset="1" stop-color="#f05400" stop-opacity="0"/></linearGradient>
+          <linearGradient id="${p}-vol" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd0a8" stop-opacity="0"/><stop offset="0.3" stop-color="#ff9a4d" stop-opacity="0.95"/><stop offset="0.75" stop-color="#f05400" stop-opacity="0.8"/><stop offset="1" stop-color="#b3260a" stop-opacity="0.15"/></linearGradient>
+          <linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd0a8"/><stop offset="0.35" stop-color="#ff8a3d"/><stop offset="0.72" stop-color="#f05400"/><stop offset="1" stop-color="#b3260a"/></linearGradient>
+          <linearGradient id="${areaId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff8a2a" stop-opacity="0.32"/><stop offset="0.55" stop-color="#f05400" stop-opacity="0.10"/><stop offset="1" stop-color="#f05400" stop-opacity="0"/></linearGradient>
+          <linearGradient id="${lineId}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffb37d"/><stop offset="0.45" stop-color="#ff8a2a"/><stop offset="0.8" stop-color="#f97316"/><stop offset="1" stop-color="#ffe1c7"/></linearGradient>
+          <radialGradient id="${haloId}" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff3e6" stop-opacity="0.9"/><stop offset="0.25" stop-color="#ffb37d" stop-opacity="0.6"/><stop offset="0.55" stop-color="#f97316" stop-opacity="0.24"/><stop offset="1" stop-color="#f97316" stop-opacity="0"/></radialGradient>
+          <filter id="${glowId}" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="4.5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+          <filter id="${blurId}" x="-30%" y="-10%" width="160%" height="120%"><feGaussianBlur stdDeviation="7"/></filter>
+        </defs>
+        <rect x="0" y="0" width="${W}" height="${H}" rx="16" fill="url(#${bgId})"/>
+        <rect x="0" y="0" width="${W}" height="${H}" rx="16" fill="url(#${p}-glowbg)"/>
+        <rect x="0" y="0" width="${W}" height="${H}" rx="16" fill="url(#${p}-glowbg2)"/>
+        ${streaks}${beams}
+        ${vgrid}${grid}
+        ${hedge}
+        ${areaPath}
+        ${trend}
+        <polyline points="${linePts}" class="g3d-line-halo" filter="url(#${glowId})"/>
+        <polyline points="${linePts}" class="g3d-line-glow" filter="url(#${glowId})"/>
+        <polyline points="${linePts}" class="g3d-line" stroke="url(#${lineId})"/>
+        <polyline points="${linePts}" class="g3d-line-core"/>
+        ${endPoint}
+        ${badges}
+        ${labels}
+      </svg>
+      <div class="growth-legend"><span><i class="lg-line"></i>Acumulado (crescimento)</span><span><i class="lg-trend"></i>Tendência</span></div>
+    </div>`;
+  }
+  function brasilMapProHtml(points, opts = {}) {
+    const M = window.DAGGO_BRASIL_MAPA;
+    if (!M || !M.states) return '<div class="chart-empty"><span class="mi">public</span>Mapa do Brasil indisponível no momento.</div>';
+    const allPoints = Array.isArray(points) ? points : [];
+    const list = allPoints.filter((p) => Array.isArray(p.coord) && p.coord.length);
+    const entries = Object.entries(M.states);
+    const extrude = entries.map(([, d]) => `<path d="${d}" class="br-state"/>`).join('');
+    const paths = entries.map(([uf, d]) => `<path d="${d}" class="br-state" data-uf="${esc(uf)}"/>`).join('');
+    const b = M.bounds || { lonMin: -74, lonMax: -34, latMin: -34, latMax: 6 };
+    const sx = 580 / Math.max(1, num(b.lonMax) - num(b.lonMin));
+    const sy = 580 / Math.max(1, num(b.latMax) - num(b.latMin));
+    const project = (coord) => ({ x: 10 + (num(coord[1]) - num(b.lonMin)) * sx, y: 10 + (num(b.latMax) - num(coord[0])) * sy });
+    const ordered = list.slice().sort((a, c) => num(a.clients ?? a.qtd ?? 1) - num(c.clients ?? c.qtd ?? 1));
+    const markers = ordered.map((p) => {
+      const lat = num(p.coord[0]), lon = num(p.coord[1]);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return '';
+      const pos = project(p.coord);
+      const clients = Math.max(1, num(p.clients ?? p.qtd ?? 1));
+      const r = 7 + Math.min(10, Math.sqrt(clients) * 3);
+      const aria = `${p.label}: ${clients} cliente(s) • ${num(p.qtd || 0)} venda(s) • ${money(p.total || 0)}`;
+      return `<g class="br-marker br-city-marker" data-map-city="1" data-kind="city" data-label="${esc(p.label)}" data-clients="${clients}" data-sales="${num(p.qtd || 0)}" data-total="${esc(money(p.total || 0))}" tabindex="0" role="button" aria-label="${esc(aria)}">
+        <circle cx="${pos.x.toFixed(1)}" cy="${pos.y.toFixed(1)}" r="${(r + 6).toFixed(1)}" class="br-halo"/>
+        <ellipse cx="${(pos.x + 1.5).toFixed(1)}" cy="${(pos.y + r * 0.82).toFixed(1)}" rx="${(r * 0.72).toFixed(1)}" ry="${(r * 0.28).toFixed(1)}" class="br-pin-shadow"/>
+        <circle cx="${pos.x.toFixed(1)}" cy="${pos.y.toFixed(1)}" r="${r.toFixed(1)}" fill="url(#brCityGrad)" class="br-dot"/>
+        <circle cx="${(pos.x - r * 0.3).toFixed(1)}" cy="${(pos.y - r * 0.32).toFixed(1)}" r="${Math.max(1.2, r * 0.26).toFixed(1)}" class="br-dot-shine"/>
+      </g>`;
+    }).join('');
+    let factoryMarker = '';
+    const f = opts.factory;
+    if (f && Array.isArray(f.coord) && f.coord.length) {
+      const fp = project(f.coord);
+      let fx = fp.x, fy = fp.y - 8;
+      const near = list.some((p) => { const q = project(p.coord); return Math.hypot(q.x - fx, q.y - fy) < 17; });
+      if (near) { fx += 16; fy -= 6; }
+      factoryMarker = `<g class="br-marker br-factory-marker" data-map-city="1" data-kind="factory" data-label="${esc(f.label || 'Fábrica Daggo')}" data-address="${esc(f.address || '')}" tabindex="0" role="button" aria-label="${esc((f.label || 'Fábrica Daggo') + ': ' + (f.address || ''))}">
+        <ellipse cx="${(fx + 2).toFixed(1)}" cy="${(fy + 13).toFixed(1)}" rx="9" ry="3.5" class="br-pin-shadow"/>
+        <circle cx="${(fx + 1.5).toFixed(1)}" cy="${(fy + 2.5).toFixed(1)}" r="15" class="br-factory-shadow"/>
+        <circle cx="${fx.toFixed(1)}" cy="${fy.toFixed(1)}" r="14.5" fill="url(#brFactoryGrad)" class="br-factory-dot"/>
+        <path d="M${(fx - 6.5).toFixed(1)},${(fy + 5).toFixed(1)} L${(fx - 6.5).toFixed(1)},${(fy - 1).toFixed(1)} L${(fx - 2).toFixed(1)},${(fy + 1).toFixed(1)} L${(fx - 2).toFixed(1)},${(fy - 3).toFixed(1)} L${(fx + 2).toFixed(1)},${(fy).toFixed(1)} L${(fx + 2).toFixed(1)},${(fy - 4.5).toFixed(1)} L${(fx + 6).toFixed(1)},${(fy - 4.5).toFixed(1)} L${(fx + 6).toFixed(1)},${(fy + 5).toFixed(1)} Z" class="br-factory-icon"/>
+        <text x="${fx.toFixed(1)}" y="${(fy + 26).toFixed(1)}" text-anchor="middle" class="br-factory-label">Fábrica</text>
+      </g>`;
+    }
+    const noCoord = allPoints.filter((p) => !Array.isArray(p.coord) || !p.coord.length).length;
+    return `<div class="brasil-map-wrap">
+      <div class="brasil-map-stage" id="brasilMapStage">
+        <svg class="brasil-map" viewBox="${esc(M.viewBox || '0 0 600 600')}" role="img" aria-label="Mapa do Brasil com as cidades onde já vendemos e a fábrica">
+          <defs>
+            <linearGradient id="brStateBase" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf5f0"/><stop offset="1" stop-color="#e6d4c8"/></linearGradient>
+            <radialGradient id="brCityGrad" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#ffd8b8"/><stop offset="0.48" stop-color="#f05400"/><stop offset="1" stop-color="#9c2908"/></radialGradient>
+            <radialGradient id="brFactoryGrad" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#5f6f7a"/><stop offset="0.5" stop-color="#2f3b45"/><stop offset="1" stop-color="#111820"/></radialGradient>
+          </defs>
+          <g class="br-extrude" transform="translate(4,5)" aria-hidden="true">${extrude}</g>
+          <g class="br-body">${paths}</g>
+          ${markers}
+          ${factoryMarker}
+        </svg>
+        <div class="map-tip" aria-hidden="true"></div>
+      </div>
+      <div class="map-legend"><span><i class="lg-city"></i>Cidades com vendas</span><span><i class="lg-factory"></i>Fábrica Daggo</span></div>
+      <div class="map-hint">Toque ou passe o mouse nas bolinhas para ver a cidade e quantos clientes ela tem.</div>
+    </div>${noCoord ? `<div class="ph-note" style="text-align:center">${noCoord} cidade(s) sem localização no mapa.</div>` : ''}`;
+  }
+  function wireMapTips(root) {
+    const stage = root.querySelector('.brasil-map-stage');
+    if (!stage) return;
+    const tip = stage.querySelector('.map-tip');
+    if (!tip) return;
+    let pinned = null;
+    const showTip = (el) => {
+      const kind = el.getAttribute('data-kind');
+      if (kind === 'factory') {
+        tip.innerHTML = `<strong>${esc(el.getAttribute('data-label') || 'Fábrica Daggo')}</strong><span>${esc(el.getAttribute('data-address') || '')}</span>`;
+      } else {
+        const clients = Number(el.getAttribute('data-clients') || 0);
+        const sales = Number(el.getAttribute('data-sales') || 0);
+        const total = el.getAttribute('data-total') || '';
+        tip.innerHTML = `<strong>${esc(el.getAttribute('data-label') || '')}</strong><span>${clients} cliente${clients === 1 ? '' : 's'} • ${sales} venda${sales === 1 ? '' : 's'}</span><span>${esc(total)}</span>`;
+      }
+      stage.appendChild(tip);
+      tip.classList.add('show');
+      const sr = stage.getBoundingClientRect();
+      const mr = el.getBoundingClientRect();
+      const cx = mr.left + mr.width / 2 - sr.left;
+      const cy = mr.top - sr.top;
+      const half = Math.min(120, (tip.offsetWidth || 180) / 2);
+      const left = Math.max(half + 4, Math.min(sr.width - half - 4, cx));
+      tip.style.left = `${left.toFixed(1)}px`;
+      tip.style.top = `${Math.max(8, cy).toFixed(1)}px`;
+    };
+    const hideTip = () => { tip.classList.remove('show'); };
+    stage.querySelectorAll('.br-city-marker, .br-factory-marker').forEach((el) => {
+      el.addEventListener('pointerenter', () => showTip(el));
+      el.addEventListener('pointermove', () => showTip(el));
+      el.addEventListener('pointerleave', () => { if (pinned !== el) hideTip(); });
+      el.addEventListener('focus', () => showTip(el));
+      el.addEventListener('blur', () => { if (pinned !== el) hideTip(); });
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (pinned === el) { pinned = null; hideTip(); }
+        else { pinned = el; showTip(el); }
+      });
+      el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
+    });
+    stage.addEventListener('click', (e) => {
+      if (!e.target.closest('.br-city-marker, .br-factory-marker')) { pinned = null; hideTip(); }
+    });
+  }
 
   function openSaleModal(sale) {
     const itens = sale.itens || [];
@@ -1881,6 +3064,356 @@
       onMount(m) {
         m.querySelector('[data-close]').addEventListener('click', closeModal);
         m.querySelector('[data-print-sale]').addEventListener('click', () => printDocument(`Comprovante ${sale.id}`, saleReceiptHtml(sale)));
+      }
+    });
+  }
+
+  function preSaleWhen(v) {
+    if (!v) return '—';
+    const s = String(v);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return dateBR(s);
+    return dtBR(s);
+  }
+
+  async function openPreSaleDetail(preSale) {
+    if (!preSale) return;
+    let venda = null;
+    let customers = [];
+    const jobs = [];
+    if (preSale.saleId) {
+      jobs.push(api(`/api/sales/${encodeURIComponent(preSale.saleId)}`)
+        .then((res) => { venda = res?.venda || null; })
+        .catch(() => {}));
+    }
+    jobs.push(getCustomers(true)
+      .then((list) => { customers = Array.isArray(list) ? list : []; })
+      .catch(() => { customers = Array.isArray(state.customersData) ? state.customersData : []; }));
+    await Promise.all(jobs);
+    if (!venda && preSale.saleId) {
+      try {
+        const sd = await getSales(true);
+        const list = Array.isArray(sd?.vendas) ? sd.vendas : (Array.isArray(sd) ? sd : []);
+        venda = list.find((s) => String(s.id) === String(preSale.saleId)) || null;
+      } catch { /* ignore */ }
+    }
+
+    const normKey = (v) => String(v || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+    const phoneDigits = (v) => String(v || '').replace(/\D/g, '');
+    const custName = String(venda?.cliente?.nome || preSale.customer || '').trim();
+    const custPhone = String(venda?.cliente?.telefone || preSale.phone || '').trim();
+    const custPhoneDigits = phoneDigits(custPhone);
+    const custNameKey = normKey(custName);
+    const custList = Array.isArray(customers) ? customers : [];
+    const cust = (custPhoneDigits && custList.find((c) => phoneDigits(c?.telefone) === custPhoneDigits))
+      || (custNameKey && custList.find((c) => normKey(c?.nome) === custNameKey))
+      || null;
+
+    const rawPays = Array.isArray(venda?.pagamentos) && venda.pagamentos.length
+      ? venda.pagamentos
+      : (Array.isArray(preSale.payment) ? preSale.payment
+        : (preSale.payment && typeof preSale.payment === 'object' ? [preSale.payment]
+          : ((preSale.payment || preSale.method) ? [{ metodo: preSale.payment || preSale.method, valor: preSale.total, parcelas: 1 }] : [])));
+    const methodKey = (v) => {
+      const raw = normKey(v);
+      if (!raw) return '';
+      if (raw === 'pix' || raw.startsWith('pix')) return 'pix';
+      if (raw === 'boleto' || raw.startsWith('boleto')) return 'boleto';
+      if (raw === 'a prazo') return 'a_prazo';
+      if (raw === 'crediario') return 'crediario';
+      return raw.replace(/\s+/g, '_');
+    };
+    const pays = rawPays.map((raw) => {
+      const src = typeof raw === 'string' ? { metodo: raw } : (raw || {});
+      const metodoRaw = String(src.metodo || src.forma || src.method || src.tipo || '').trim();
+      const key = methodKey(metodoRaw);
+      const valor = round2(num(src.valor ?? src.value ?? preSale.total ?? 0));
+      return {
+        key,
+        label: PAY_LABELS[key] || (key === 'a_prazo' ? 'A prazo' : '') || preSale.method || metodoRaw || '—',
+        valor,
+        parcelas: Math.max(1, Math.round(num(src.parcelas || 1))),
+        prazoDias: Math.max(0, Math.round(num(src.prazoDias || 0))),
+        bandeira: String(src.bandeira || '').trim(),
+        autorizacao: String(src.autorizacao || '').trim(),
+        valorRecebido: src.valorRecebido != null ? round2(num(src.valorRecebido)) : valor,
+        troco: round2(num(src.troco || 0))
+      };
+    });
+
+    const charge = venda?.charge || preSale.charge || null;
+    const chargeItems = Array.isArray(charge?.charges) && charge.charges.length ? charge.charges : (charge ? [charge] : []);
+    const chargeReason = String(charge?.reason || venda?.chargeError || preSale.charge?.reason || '').trim();
+    const chargeGenerated = chargeItems.some((c) => c && (c.paymentId || c.invoiceUrl || c.bankSlipUrl || c.pix?.payload || c.boleto?.linha || c.boleto?.digits));
+
+    const saleStatus = String(venda?.status || '').trim();
+    const preStatus = String(preSale.status || '').trim();
+    const statusLabel = saleStatus || preStatus || '—';
+    const statusKey = normKey(statusLabel).replace(/_/g, ' ');
+    const isCanceled = /(cancel|rejeit|estorn)/.test(statusKey);
+    const paidAt = venda?.paidAt || venda?.paymentConfirmedAt || preSale?.paidAt || preSale?.paymentConfirmedAt || '';
+    const paymentConfirmed = !isCanceled && (
+      /^(concluida|concluido|pago|paga|aprovado|aprovada)$/.test(statusKey)
+      || !!venda?.paidAt || !!venda?.paymentConfirmedAt || !!venda?.paymentConfirmedValue
+      || (!venda && /(faturad|conclu|pago)/.test(normKey(preStatus)))
+    );
+
+    const limit = cust ? round2(num(cust.limiteCredito)) : 0;
+    const crediarioPays = pays.filter((p) => p.key === 'crediario');
+    const hasCrediario = crediarioPays.length > 0 || /credi/.test(normKey(`${preSale.payment || ''} ${preSale.method || ''}`));
+    const crediarioTotal = round2((crediarioPays.length ? crediarioPays : (hasCrediario ? [{ valor: num(preSale.total) }] : []))
+      .reduce((a, p) => a + num(p.valor), 0));
+    const pixPays = pays.filter((p) => p.key === 'pix');
+    const boletoPays = pays.filter((p) => p.key === 'boleto');
+    const prazoPays = pays.filter((p) => p.key === 'a_prazo');
+    const otherPays = pays.filter((p) => !['pix', 'boleto', 'crediario', 'a_prazo'].includes(p.key));
+    const hasPix = pixPays.length > 0;
+    const hasBoleto = boletoPays.length > 0;
+    const hasPrazo = prazoPays.length > 0;
+    const hasOther = otherPays.length > 0;
+
+    const dueDates = [...new Set(chargeItems.map((c) => c?.dueDate || '').filter(Boolean))].map(dateBR);
+    const dueText = dueDates.length ? ` Vencimento: ${dueDates.join(', ')}.` : '';
+    const checks = [];
+    let creditAlert = null;
+    const paidNote = paidAt ? ` em ${dtBR(paidAt)}` : '';
+
+    if (hasPix) {
+      const totalPix = round2(pixPays.reduce((a, p) => a + p.valor, 0));
+      const paid = paymentConfirmed && !isCanceled;
+      let detail;
+      if (isCanceled) detail = 'Venda cancelada.';
+      else if (paid) detail = `PIX pago e confirmado${paidNote}.`;
+      else if (chargeReason && !chargeGenerated) detail = `PIX não foi pago. A cobrança PIX não foi gerada: ${chargeReason}`;
+      else if (chargeGenerated) detail = 'PIX ainda não foi pago. A cobrança foi gerada e está aguardando a confirmação do pagamento.';
+      else detail = 'PIX ainda não foi pago. Venda aguardando confirmação do pagamento.';
+      checks.push({
+        ok: paid, tone: paid ? 'ok' : ((chargeReason && !chargeGenerated) || isCanceled ? 'fail' : 'warn'),
+        icon: paid ? 'check_circle' : ((chargeReason && !chargeGenerated) || isCanceled ? 'error' : 'schedule'),
+        title: paid ? 'PIX pago' : 'PIX não confirmado', detail, valorText: money(totalPix)
+      });
+    }
+    if (hasBoleto) {
+      const totalBoleto = round2(boletoPays.reduce((a, p) => a + p.valor, 0));
+      const paid = paymentConfirmed && !isCanceled;
+      let detail;
+      if (isCanceled) detail = 'Venda cancelada.';
+      else if (paid) detail = `Boleto pago e confirmado${paidNote}.`;
+      else if (chargeReason && !chargeGenerated) detail = `Boleto não foi pago. A cobrança não foi gerada: ${chargeReason}`;
+      else if (chargeGenerated) detail = `Boleto ainda não foi pago.${dueText} Aguardando confirmação do pagamento.`;
+      else detail = 'Boleto ainda não foi pago. Venda aguardando confirmação do pagamento.';
+      checks.push({
+        ok: paid, tone: paid ? 'ok' : ((chargeReason && !chargeGenerated) || isCanceled ? 'fail' : 'warn'),
+        icon: paid ? 'check_circle' : ((chargeReason && !chargeGenerated) || isCanceled ? 'error' : 'schedule'),
+        title: paid ? 'Boleto pago' : 'Boleto não confirmado', detail, valorText: money(totalBoleto)
+      });
+    }
+    if (hasPrazo) {
+      const totalPrazo = round2(prazoPays.reduce((a, p) => a + p.valor, 0));
+      const paid = paymentConfirmed && !isCanceled;
+      let detail;
+      if (isCanceled) detail = 'Venda cancelada.';
+      else if (paid) detail = `Boleto a prazo pago e confirmado${paidNote}.`;
+      else if (chargeReason && !chargeGenerated) detail = `Boleto a prazo não foi pago. A cobrança não foi gerada: ${chargeReason}`;
+      else if (chargeGenerated) detail = `Boleto a prazo ainda não foi pago.${dueText} Aguardando confirmação do pagamento.`;
+      else detail = 'Boleto a prazo ainda não foi pago. Venda aguardando confirmação do pagamento.';
+      checks.push({
+        ok: paid, tone: paid ? 'ok' : ((chargeReason && !chargeGenerated) || isCanceled ? 'fail' : 'warn'),
+        icon: paid ? 'check_circle' : ((chargeReason && !chargeGenerated) || isCanceled ? 'error' : 'schedule'),
+        title: paid ? 'Boleto a prazo pago' : 'Boleto a prazo não confirmado', detail, valorText: money(totalPrazo)
+      });
+    }
+    if (hasCrediario) {
+      const parcelas = crediarioPays[0]?.parcelas || 1;
+      const parcText = parcelas > 1 ? ` em ${parcelas}x de ${money(crediarioTotal / parcelas)}` : '';
+      const paid = paymentConfirmed && !isCanceled;
+      let detail;
+      if (isCanceled) detail = 'Venda cancelada.';
+      else if (paid) detail = `Crediário pago e confirmado${paidNote} (${money(crediarioTotal)}${parcText}).`;
+      else if (chargeReason && !chargeGenerated) detail = `Crediário não foi pago. A cobrança não foi gerada: ${chargeReason}`;
+      else if (chargeGenerated) detail = `Crediário aguardando confirmação do pagamento (${money(crediarioTotal)}${parcText}).`;
+      else detail = `Crediário aguardando pagamento (${money(crediarioTotal)}${parcText}).`;
+      checks.push({
+        ok: paid, tone: paid ? 'ok' : ((chargeReason && !chargeGenerated) || isCanceled ? 'fail' : 'warn'),
+        icon: paid ? 'check_circle' : ((chargeReason && !chargeGenerated) || isCanceled ? 'error' : 'schedule'),
+        title: paid ? 'Crediário pago' : 'Crediário não confirmado', detail, valorText: money(crediarioTotal)
+      });
+      let creditOk = false;
+      let creditTitle = 'Cliente sem limite de crédito';
+      let creditDetail = '';
+      if (!cust) {
+        creditDetail = 'Cliente não encontrado no cadastro do ERP. Sem limite de crédito: não pode ser vendido no crediário para este cliente.';
+      } else if (cust.bloqueado) {
+        creditTitle = 'Cliente bloqueado';
+        creditDetail = 'Cliente está bloqueado no cadastro. Não pode ser vendido no crediário para este cliente.';
+      } else if (limit <= 0) {
+        creditDetail = `Limite de crédito atual: ${money(limit)}. Não pode ser vendido no crediário para este cliente enquanto não houver limite liberado.`;
+      } else if (crediarioTotal > limit + 0.005) {
+        creditTitle = 'Limite de crédito insuficiente';
+        creditDetail = `Limite disponível: ${money(limit)}. Valor no crediário: ${money(crediarioTotal)}. Não pode ser vendido no crediário para este cliente.`;
+      } else {
+        creditOk = true;
+        creditTitle = 'Limite de crédito aprovado';
+        creditDetail = `Limite de crédito disponível: ${money(limit)}. Suficiente para o crediário de ${money(crediarioTotal)}.`;
+      }
+      checks.push({
+        ok: creditOk, tone: creditOk ? 'ok' : 'fail', icon: creditOk ? 'verified_user' : 'gpp_bad',
+        title: creditTitle, detail: creditDetail, valorText: cust ? `Limite ${money(limit)}` : '', isCredit: true
+      });
+      if (!creditOk) creditAlert = { title: creditTitle, detail: creditDetail };
+    }
+    if (hasOther) {
+      const labels = [...new Set(otherPays.map((p) => p.label))].join(', ');
+      const totalOutros = round2(otherPays.reduce((a, p) => a + p.valor, 0));
+      checks.push({
+        ok: !isCanceled, tone: isCanceled ? 'fail' : 'ok', icon: isCanceled ? 'cancel' : 'check_circle',
+        title: isCanceled ? 'Venda cancelada' : 'Pagamento recebido no PDV',
+        detail: isCanceled ? 'Venda cancelada.' : `${labels}: ${money(totalOutros)} recebido no ato da venda.`,
+        valorText: money(totalOutros)
+      });
+    }
+    if (!hasPix && !hasBoleto && !hasPrazo && !hasCrediario && !hasOther && !isCanceled) {
+      checks.push({
+        ok: false, tone: 'warn', icon: 'help_circle', title: 'Sem forma de pagamento registrada',
+        detail: 'Pré-venda/orçamento sem venda vinculada no PDV ou sem pagamento registrado para conferir.', valorText: ''
+      });
+    }
+
+    const pendingChecks = checks.filter((c) => !c.ok && !c.isCredit);
+    let overallHtml = '';
+    if (isCanceled) {
+      overallHtml = `<div class="presale-alert"><span class="mi">cancel</span><div><strong>Pré-venda cancelada</strong><p>Esta pré-venda foi cancelada e não deve ser faturada ou cobrada.</p></div></div>`;
+    } else if (creditAlert) {
+      overallHtml = `<div class="presale-alert"><span class="mi">gpp_bad</span><div><strong>${esc(creditAlert.title)} — não pode ser vendido no crediário para este cliente</strong><p>${esc(creditAlert.detail)}</p></div></div>`;
+    } else if (pendingChecks.length) {
+      overallHtml = `<div class="presale-alert warn"><span class="mi">schedule</span><div><strong>Pagamento ainda não confirmado nas condições do PDV</strong><p>${esc(pendingChecks.map((c) => c.title).join(' • '))}${chargeReason && !chargeGenerated ? ` — ${esc(chargeReason)}` : ''}</p></div></div>`;
+    } else if (checks.length) {
+      const methodText = [...new Set(pays.map((p) => p.label))].join(' + ') || preSale.method || 'Pagamento';
+      overallHtml = `<div class="presale-alert ok"><span class="mi">task_alt</span><div><strong>Pagamento confirmado nas condições feitas no PDV</strong><p>${esc(methodText)}${paidAt ? ` • confirmado em ${esc(dtBR(paidAt))}` : ''}</p></div></div>`;
+    } else {
+      overallHtml = `<div class="presale-alert warn"><span class="mi">info</span><div><strong>Sem informações de pagamento</strong><p>Não há dados suficientes para conferir o pagamento desta pré-venda.</p></div></div>`;
+    }
+
+    const rawItems = (Array.isArray(venda?.itens) && venda.itens.length) ? venda.itens : (Array.isArray(preSale.items) ? preSale.items : []);
+    const items = rawItems.map((it) => {
+      const qtd = num(it?.qtd ?? it?.qty ?? 0);
+      const unit = num(it?.precoUnit ?? it?.price ?? it?.valorUnit ?? 0);
+      return {
+        code: String(it?.code || '').trim(),
+        name: String(it?.nome || it?.name || 'Item').trim(),
+        qtd, unit,
+        subtotal: round2(it?.subtotal != null ? num(it.subtotal) : qtd * unit)
+      };
+    });
+    const subtotalRaw = venda?.subtotal != null ? round2(num(venda.subtotal)) : round2(items.reduce((a, it) => a + it.subtotal, 0));
+    const subtotal = subtotalRaw || round2(num(preSale.total));
+    const desconto = round2(num(venda?.desconto ?? 0));
+    const frete = round2(num(venda?.frete ?? 0));
+    const total = venda?.total != null ? round2(num(venda.total)) : round2(num(preSale.total));
+    const valorRecebido = venda?.valorRecebido != null ? round2(num(venda.valorRecebido)) : null;
+    const troco = round2(num(venda?.troco || 0));
+
+    const chargeCards = [];
+    if (charge && chargeReason && !chargeGenerated && !paymentConfirmed) {
+      chargeCards.push(`<div class="presale-charge"><strong><span class="mi" style="font-size:16px;vertical-align:-3px;color:#d97706">warning</span> Cobrança não gerada</strong><div class="presale-charge-meta"><span>${esc(chargeReason)}</span></div></div>`);
+    }
+    chargeItems.forEach((c, idx) => {
+      if (!c) return;
+      const hasData = c.paymentId || c.invoiceUrl || c.bankSlipUrl || c.pix?.payload || c.boleto?.linha || c.boleto?.digits || c.dueDate;
+      if (!hasData) return;
+      const label = c.billingType === 'PIX' ? 'Cobrança PIX' : c.billingType === 'BOLETO' ? 'Cobrança boleto' : 'Cobrança';
+      const meta = [];
+      if (c.value != null || c.valor != null) meta.push(`Valor: ${money(c.value ?? c.valor)}`);
+      if (c.dueDate) meta.push(`Vencimento: ${dateBR(c.dueDate)}`);
+      if (Number(c.installments) > 1) meta.push(`Parcela ${c.installment || idx + 1}/${c.installments}`);
+      if (c.paymentId) meta.push(`ID: ${c.paymentId}`);
+      if (c.pix?.expirationDate) meta.push(`Expira: ${preSaleWhen(c.pix.expirationDate)}`);
+      const links = [c.bankSlipUrl, c.invoiceUrl].filter(Boolean);
+      let inner = `<strong>${esc(label)}</strong><div class="presale-charge-meta">${meta.map((m) => `<span>${esc(m)}</span>`).join('')}</div>`;
+      if (links.length) {
+        inner += `<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">${links.map((url) => `<a class="btn sm" href="${esc(url)}" target="_blank" rel="noopener"><span class="mi">open_in_new</span>Abrir link</a>`).join('')}</div>`;
+      }
+      const pixPayload = c.pix?.payload || '';
+      if (pixPayload) {
+        inner += `<textarea class="input" readonly rows="2" style="margin-top:8px;font-size:11px;font-family:monospace">${esc(pixPayload)}</textarea><button class="btn sm" type="button" data-copy-presale="${esc(pixPayload)}"><span class="mi">content_copy</span>Copiar PIX</button>`;
+      }
+      const boletoLine = c.boleto?.linha || c.boleto?.digits || '';
+      if (boletoLine) {
+        inner += `<textarea class="input" readonly rows="2" style="margin-top:8px;font-size:11px;font-family:monospace">${esc(boletoLine)}</textarea><button class="btn sm" type="button" data-copy-presale="${esc(boletoLine)}"><span class="mi">content_copy</span>Copiar linha digitável</button>`;
+      }
+      chargeCards.push(`<div class="presale-charge">${inner}</div>`);
+    });
+
+    const paysHtml = pays.length ? `<div class="presale-box">${pays.map((p) => {
+      const det = [];
+      if (p.parcelas > 1) det.push(`${p.parcelas}x de ${money(p.valor / p.parcelas)}`);
+      if (p.prazoDias) det.push(`Prazo: ${p.prazoDias} dia(s)`);
+      if (p.bandeira) det.push(`Bandeira: ${p.bandeira}`);
+      if (p.autorizacao) det.push(`Autorização: ${p.autorizacao}`);
+      return `<div class="qr-line" style="justify-content:space-between;padding:3px 0"><span><strong>${esc(p.label)}</strong>${det.length ? ` <span class="muted" style="font-size:11px">(${esc(det.join(' • '))})</span>` : ''}</span><strong>${esc(money(p.valor))}</strong></div>`;
+    }).join('')}</div>` : '';
+
+    const itemsTable = `<div class="table-wrap"><table class="table table-mini" style="min-width:0"><thead><tr><th>Item</th><th class="num">Qtd</th><th class="num">Unit.</th><th class="num">Subtotal</th></tr></thead><tbody>
+      ${items.map((it) => `<tr><td>${esc(it.name)}${it.code ? `<span class="sub">${esc(it.code)}</span>` : ''}</td><td class="num">${esc(fmtNum(it.qtd))}</td><td class="num">${esc(money(it.unit))}</td><td class="num">${esc(money(it.subtotal))}</td></tr>`).join('') || '<tr><td colspan="4">Sem itens registrados.</td></tr>'}
+    </tbody></table></div>`;
+
+    const totalsHtml = `<div class="presale-totals">
+      <div class="qr-line"><span>Subtotal</span><strong>${esc(money(subtotal))}</strong></div>
+      ${desconto ? `<div class="qr-line"><span>Desconto</span><strong>- ${esc(money(desconto))}</strong></div>` : ''}
+      ${frete ? `<div class="qr-line"><span>Frete</span><strong>${esc(money(frete))}</strong></div>` : ''}
+      <div class="qr-line" style="font-size:15px;padding-top:4px;border-top:1px solid #eee"><strong style="color:#1f1b19">Total</strong><strong>${esc(money(total))}</strong></div>
+      ${valorRecebido != null ? `<div class="qr-line"><span>Valor recebido</span><strong>${esc(money(valorRecebido))}</strong></div>` : ''}
+      ${troco ? `<div class="qr-line"><span>Troco</span><strong>${esc(money(troco))}</strong></div>` : ''}
+    </div>`;
+
+    const custLimitText = cust ? (limit > 0 ? money(limit) : 'Sem limite de crédito') : 'Cliente não cadastrado';
+    const clientDoc = cust?.cpfCnpj ? formatCustomerDocument(cust.cpfCnpj) : '';
+    const obs = String(venda?.observacao || venda?.observação || preSale.note || '').trim();
+    const infoRows = [
+      ['Cliente', esc(custName || 'Consumidor final')],
+      custPhone ? ['Telefone', esc(custPhone)] : null,
+      clientDoc ? ['CPF/CNPJ', esc(clientDoc)] : null,
+      ['Limite de crédito', esc(custLimitText)],
+      ['Pré-venda', esc(preSale.id || '—')],
+      ['Venda vinculada', esc(preSale.saleId || 'Sem venda vinculada')],
+      ['Data / hora', esc(preSaleWhen(venda?.criadoEm || preSale.createdAt || preSale.date))],
+      ['Vendedor', esc(venda?.vendedor || preSale.seller || '—')],
+      ['Origem', esc(venda?.origem || preSale.origin || 'erp')],
+      ['Situação', badge(statusLabel)]
+    ].filter(Boolean).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('');
+
+    const checksHtml = checks.map((c) => `<div class="presale-check ${c.tone}">
+      <span class="mi">${esc(c.icon)}</span>
+      <div style="flex:1"><strong>${esc(c.title)}</strong><small>${esc(c.detail)}</small></div>
+      ${c.valorText ? `<span class="presale-check-val">${esc(c.valorText)}</span>` : ''}
+    </div>`).join('');
+
+    const body = `<div class="presale-modal">
+      ${overallHtml}
+      <div class="kv" style="margin-bottom:4px">${infoRows}</div>
+      <div class="section-label"><span class="mi">fact_check</span>Conferência do pagamento</div>
+      <div class="presale-checks">${checksHtml}</div>
+      ${chargeCards.length ? `<div class="section-label"><span class="mi">receipt_long</span>Cobrança / link de pagamento</div>${chargeCards.join('')}` : ''}
+      ${paysHtml ? `<div class="section-label"><span class="mi">payments</span>Formas de pagamento informadas no PDV</div>${paysHtml}` : ''}
+      <div class="section-label"><span class="mi">shopping_bag</span>Itens da compra completa</div>
+      ${itemsTable}
+      ${totalsHtml}
+      ${obs ? `<div class="section-label"><span class="mi">notes</span>Observação</div><div class="presale-box">${esc(obs)}</div>` : ''}
+    </div>`;
+
+    openModal({
+      title: 'Compra completa — Pré-venda',
+      subtitle: `${custName || 'Consumidor final'} • ${preSaleWhen(venda?.criadoEm || preSale.createdAt || preSale.date)}${preSale.saleId ? ` • Venda ${preSale.saleId}` : ''}`,
+      size: 'lg',
+      body,
+      foot: `<button class="btn" type="button" data-presale-close>Fechar</button>`,
+      onMount(m) {
+        m.querySelector('[data-presale-close]')?.addEventListener('click', closeModal);
+        m.querySelectorAll('[data-copy-presale]').forEach((btn) => btn.addEventListener('click', async () => {
+          const text = btn.getAttribute('data-copy-presale') || '';
+          if (!text) return;
+          if (await copyTextSafe(text)) toast('Código copiado.');
+          else toast('Não foi possível copiar o código.', 'error');
+        }));
       }
     });
   }
@@ -2220,8 +3753,119 @@
   function factoryAddress() {
     return String(erp().generalConfig.factoryAddress || '').trim();
   }
+  function deliveryCustomerRecord(d) {
+    const customers = Array.isArray(state.customersData) ? state.customersData : [];
+    const phone = String(d?.phone || '').replace(/\D/g, '');
+    const name = norm(d?.customer || d?.customerName || '');
+    if (phone) {
+      const byPhone = customers.find((c) => String(c?.telefone || c?.phone || '').replace(/\D/g, '') === phone);
+      if (byPhone) return byPhone;
+    }
+    if (name) {
+      const byName = customers.find((c) => norm(c?.nome || c?.name || '') === name);
+      if (byName) return byName;
+    }
+    return null;
+  }
+  function deliveryCustomerName(d) {
+    const direct = String((d && (d.customer || d.customerName)) || '').trim();
+    if (direct) return direct;
+    const c = deliveryCustomerRecord(d);
+    return String((c && (c.nome || c.name)) || '').trim() || 'Cliente';
+  }
+  function customerAddressParts(c) {
+    const list = Array.isArray(c?.enderecos) ? c.enderecos : [];
+    const nested = list.find((e) => e && (e.endereco || e.logradouro || e.cep || e.numero || e.bairro || e.cidade)) || list[0] || {};
+    const pick = (...vals) => {
+      for (const v of vals) { const s = String(v ?? '').trim(); if (s) return s; }
+      return '';
+    };
+    const cepRaw = pick(c?.cep, nested.cep);
+    const digits = cepRaw.replace(/\D/g, '');
+    return {
+      street: pick(c?.endereco, c?.logradouro, nested.endereco, nested.logradouro, c?.address),
+      number: pick(c?.numero, c?.nmero, nested.numero, nested.nmero),
+      complement: pick(c?.complemento, nested.complemento),
+      neighborhood: pick(c?.bairro, nested.bairro),
+      city: pick(c?.cidade, c?.city, nested.cidade, nested.city),
+      state: pick(c?.estado, c?.uf, nested.estado, nested.uf),
+      cep: digits.length === 8 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : cepRaw
+    };
+  }
+  function customerStreetText(p) {
+    const line = [p.street, p.number].map((x) => String(x || '').trim()).filter(Boolean).join(', ');
+    return [line, p.complement, p.neighborhood].map((x) => String(x || '').trim()).filter(Boolean).join(', ');
+  }
+  function customerDeliveryAddressLine(c) {
+    const p = customerAddressParts(c);
+    const street = customerStreetText(p);
+    const parts = [street].filter(Boolean);
+    const digits = String(p.cep || '').replace(/\D/g, '');
+    if (p.cep && digits.length === 8 && !street.replace(/\D/g, '').includes(digits)) parts.push(`CEP ${p.cep}`);
+    return parts.join(', ');
+  }
+  function deliveryAddressInfo(d) {
+    const own = String(d?.address || '').trim();
+    const c = deliveryCustomerRecord(d);
+    const p = customerAddressParts(c);
+    const custStreet = customerStreetText(p);
+    let address = own;
+    let useCustomer = false;
+    if (custStreet) {
+      const ownKey = norm(own).replace(/[^a-z0-9]+/g, ' ').trim();
+      const custKey = norm(custStreet).replace(/[^a-z0-9]+/g, ' ').trim();
+      if (!ownKey || !custKey || ownKey === custKey || custKey.includes(ownKey) || (p.number && ownKey.includes(custKey))) {
+        address = custStreet;
+        useCustomer = true;
+      }
+    }
+    if (!address && custStreet) address = custStreet;
+    const baseCity = String(d?.city || '').trim() || String(p.city || '').trim();
+    const uf = String(p.state || '').trim().toUpperCase();
+    let city = baseCity;
+    if (city && uf) {
+      const tail = city.split(/[\s,\-/]+/).filter(Boolean).pop() || '';
+      if (tail.toUpperCase() !== uf) city = `${city} - ${uf}`;
+    } else if (!city && uf) {
+      city = uf;
+    }
+    let cepRaw = useCustomer ? p.cep : String(d?.cep || '').trim();
+    if (!cepRaw) {
+      const match = `${own} ${d?.city || ''}`.match(/\b\d{5}-?\d{3}\b/);
+      if (match) cepRaw = match[0];
+    }
+    const digits = String(cepRaw || '').replace(/\D/g, '');
+    const cep = digits.length === 8 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : String(cepRaw || '').trim();
+    const ownStreet = own ? (own.split(',')[0].trim() || own) : '';
+    const street = useCustomer ? (p.street || ownStreet) : ownStreet;
+    return { address, city, cep, street };
+  }
+  // Endereço enxuto para o link do Google Maps (logradouro + cidade/UF + CEP).
+  function googleDeliveryDestination(d) {
+    const info = deliveryAddressInfo(d);
+    if (!info.street) return deliveryDestination(d);
+    const parts = [info.street, info.city].filter(Boolean);
+    const digits = String(info.cep || '').replace(/\D/g, '');
+    if (digits.length === 8) parts.push(`${digits.slice(0, 5)}-${digits.slice(5)}`);
+    return parts.join(', ');
+  }
+  function deliveryAddressLine(d) {
+    const info = deliveryAddressInfo(d);
+    const parts = [info.address].filter(Boolean);
+    const digits = String(info.cep || '').replace(/\D/g, '');
+    if (info.cep && digits.length === 8 && !parts.some((x) => String(x).replace(/\D/g, '').includes(digits))) {
+      parts.push(`CEP ${info.cep}`);
+    }
+    return parts.join(', ');
+  }
   function deliveryDestination(d) {
-    return [d.address, d.city].map((x) => String(x || '').trim()).filter(Boolean).join(', ');
+    const info = deliveryAddressInfo(d);
+    const parts = [info.address, info.city].filter(Boolean);
+    const digits = String(info.cep || '').replace(/\D/g, '');
+    if (info.cep && digits.length === 8 && !parts.some((x) => String(x).replace(/\D/g, '').includes(digits))) {
+      parts.push(`CEP ${info.cep}`);
+    }
+    return parts.join(', ');
   }
   function deliverySalesList() {
     const sd = state.salesData;
@@ -2233,16 +3877,29 @@
     if (!s) return '';
     return /brasil/i.test(s) ? s : `${s}, Brasil`;
   }
+  function googlePoint(value, fallbackText = '') {
+    if (value && typeof value === 'object') {
+      const lat = Number(value.lat);
+      const lon = Number(value.lon ?? value.lng);
+      if (Number.isFinite(lat) && Number.isFinite(lon)) return `${lat.toFixed(7)},${lon.toFixed(7)}`;
+      return mapPlace(value.query || value.label || value.address || fallbackText || '');
+    }
+    return mapPlace(value || fallbackText || '');
+  }
+  function googleRouteExternalUrl(origin, destination) {
+    const o = googlePoint(origin);
+    const dest = googlePoint(destination);
+    if (!o || !dest) return '';
+    return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(o)}&destination=${encodeURIComponent(dest)}&travelmode=driving`;
+  }
   function deliveryRouteUrls(d) {
     const origin = factoryAddress();
     const destination = deliveryDestination(d);
     if (!origin || !destination) return null;
-    const o = mapPlace(origin);
-    const dest = mapPlace(destination);
     return {
       origin,
       destination,
-      external: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(o)}&destination=${encodeURIComponent(dest)}&travelmode=driving`
+      external: googleRouteExternalUrl(origin, googleDeliveryDestination(d))
     };
   }
   function deliveryRouteDistance(meters) {
@@ -2260,9 +3917,11 @@
     const base = prev || {};
     const now = new Date().toISOString();
     const rec = {
+      ...base,
       id: base.id || uid('ent'),
       saleId: String(out.saleId ?? base.saleId ?? '').trim(),
       customer: String(out.customer ?? base.customer ?? '').trim(),
+      customerName: String(out.customerName ?? out.customer ?? base.customerName ?? base.customer ?? '').trim(),
       phone: String(out.phone ?? base.phone ?? '').trim(),
       address: String(out.address ?? base.address ?? '').trim(),
       city: String(out.city ?? base.city ?? '').trim(),
@@ -2286,7 +3945,7 @@
     return arr('deliveries').find((x) => x.id === id) || null;
   }
   async function deleteDelivery(d) {
-    const ok = await confirmDialog('Excluir entrega', `Excluir a entrega de "${d.customer || 'cliente'}"? Esta ação não pode ser desfeita.`, 'Excluir');
+    const ok = await confirmDialog('Excluir entrega', `Excluir a entrega de "${deliveryCustomerName(d)}"? Esta ação não pode ser desfeita.`, 'Excluir');
     if (!ok) return;
     const list = arr('deliveries');
     const i = list.findIndex((x) => x.id === d.id);
@@ -2302,7 +3961,7 @@
     const sale = deliverySalesList().find((s) => s.id === d.saleId);
     const steps = DELIVERY_STATUS.map((s, i) => `<div class="delivery-step${s.value === info.value ? ' active' : (i < idx ? ' done' : '')}"><span class="mi">${esc(s.icon)}</span><div><strong>${esc(s.label)}</strong><small>${s.value === 'preparando' ? 'Pedido em separação' : s.value === 'em_rota' ? 'Saiu da fábrica' : 'Recebido pelo cliente'}</small></div></div>`).join('');
     const meta = [
-      { l: 'Cliente', v: d.customer || '—' },
+      { l: 'Cliente', v: deliveryCustomerName(d) || '—' },
       { l: 'Telefone', v: d.phone || '—' },
       { l: 'Endereço', v: deliveryDestination(d) || '—' },
       { l: 'Venda vinculada', v: d.saleId ? `${d.saleId}${sale ? ` · ${money(sale.total)}` : ''}` : '—' },
@@ -2317,7 +3976,7 @@
            <div><span class="mi">location_on</span><div><small>Cliente (destino)</small><strong>${esc(urls.destination)}</strong></div></div>
          </div>
          <div class="delivery-map-box">
-           <div class="delivery-map-frame" id="deliveryMap" role="region" aria-label="Mapa da rota da fábrica até ${esc(d.customer || 'o cliente')}"></div>
+           <div class="delivery-map-frame" id="deliveryMap" role="region" aria-label="Mapa da rota da fábrica até ${esc(deliveryCustomerName(d))}"></div>
            <div class="delivery-map-status" id="deliveryMapStatus" role="status"><span class="mi spin">sync</span><span>Calculando rota da fábrica até o cliente...</span></div>
          </div>
          <div class="delivery-route-info" id="deliveryRouteInfo" hidden></div>
@@ -2326,13 +3985,13 @@
     const next = info.value === 'preparando' ? { status: 'em_rota', label: 'Iniciar rota', icon: 'local_shipping' }
       : info.value === 'em_rota' ? { status: 'finalizada', label: 'Finalizar entrega', icon: 'check_circle' }
       : { status: 'preparando', label: 'Reabrir entrega', icon: 'refresh' };
-    const foot = `${urls ? `<a class="btn ghost" href="${esc(urls.external)}" target="_blank" rel="noopener"><span class="mi">map</span>Abrir no Google Maps</a>` : ''}
+    const foot = `${urls ? `<a class="btn ghost" href="${esc(urls.external)}" target="_blank" rel="noopener" data-delivery-open-maps><span class="mi">map</span>Abrir no Google Maps</a>` : ''}
       <button class="btn" type="button" data-delivery-edit><span class="mi">edit</span>Editar</button>
       <button class="btn" type="button" data-delivery-close>Fechar</button>
       <button class="btn ${info.value === 'finalizada' ? '' : 'primary'}" type="button" data-delivery-advance="${next.status}"><span class="mi">${esc(next.icon)}</span>${esc(next.label)}</button>`;
     let cleanupMap = null;
     openModal({
-      title: `Entrega — ${d.customer || 'Cliente'}`,
+      title: `Entrega — ${deliveryCustomerName(d)}`,
       subtitle: d.saleId ? `Venda ${d.saleId} · ${info.label}` : info.label,
       size: 'lg',
       body: `<div class="delivery-steps">${steps}</div>
@@ -2448,7 +4107,8 @@
       const cli = typeof s.cliente === 'string' ? { nome: s.cliente } : (s.cliente || {});
       return { value: s.id, label: `${s.id} — ${cli.nome || 'Consumidor final'} — ${money(s.total)} (${dateBR(String(s.criadoEm || '').slice(0, 10))})` };
     });
-    const values = isNew ? { saleId: '', customer: '', phone: '', address: '', city: '', status: 'preparando', note: '' } : { ...item, status: normalizeDeliveryStatus(item.status) };
+    const editInfo = isNew ? null : deliveryAddressInfo(item);
+    const values = isNew ? { saleId: '', customer: '', phone: '', address: '', city: '', status: 'preparando', note: '' } : { ...item, customer: deliveryCustomerName(item), address: deliveryAddressLine(item), city: editInfo.city || item.city || '', status: normalizeDeliveryStatus(item.status) };
     const fields = [
       { k: 'saleId', l: 'Venda vinculada (opcional)', t: 'select', opts: saleOpts, full: true, help: 'Ao escolher uma venda, o cliente e o endereço cadastrado são preenchidos automaticamente.' },
       { k: 'customer', l: 'Cliente', req: true, ph: 'Nome do cliente' },
@@ -2460,7 +4120,7 @@
     ];
     openForm({
       title: isNew ? 'Nova entrega' : 'Editar entrega',
-      subtitle: isNew ? 'Cadastre uma entrega para acompanhar o status e ver a rota no mapa.' : `Atualize os dados da entrega de ${item.customer || 'cliente'}.`,
+      subtitle: isNew ? 'Cadastre uma entrega para acompanhar o status e ver a rota no mapa.' : `Atualize os dados da entrega de ${deliveryCustomerName(item)}.`,
       fields, values, submitLabel: isNew ? 'Adicionar entrega' : 'Salvar alterações',
       onMount(m) {
         const saleSel = m.querySelector('#f_saleId');
@@ -2471,10 +4131,15 @@
           if (!sale) return;
           const cli = typeof sale.cliente === 'string' ? { nome: sale.cliente } : (sale.cliente || {});
           const cust = (state.customersData || []).find((c) => norm(c.nome) === norm(cli.nome || ''));
-          setVal('customer', cli.nome || cust.nome || cli.nome || '');
-          setVal('phone', cli.telefone || cust.telefone || '');
-          setVal('address', cust.endereco || cust['endereco'] || cust['endereco'] || '');
-          setVal('city', cust.cidade || '');
+          setVal('customer', cli.nome || cust?.nome || cli.nome || '');
+          setVal('phone', cli.telefone || cust?.telefone || '');
+          if (cust) {
+            setVal('address', customerDeliveryAddressLine(cust));
+            setVal('city', customerCityLabel(cust));
+          } else {
+            setVal('address', cli.endereco || '');
+            setVal('city', cli.cidade || '');
+          }
         });
         custInput.addEventListener('blur', () => {
           const name = norm(custInput.value);
@@ -2482,8 +4147,8 @@
           const cust = (state.customersData || []).find((c) => norm(c.nome) === name);
           if (!cust) return;
           setVal('phone', cust.telefone || '');
-          setVal('address', cust.endereco || cust['endereco'] || cust['endereco'] || '');
-          setVal('city', cust.cidade || '');
+          setVal('address', customerDeliveryAddressLine(cust));
+          setVal('city', customerCityLabel(cust));
         });
       },
       onSubmit: async (out) => {
@@ -2545,7 +4210,7 @@
         if (st === 'finalizada') return false;
         if (ui.status && st !== ui.status) return false;
         if (!q) return true;
-        return norm([d.customer, d.address, d.city, d.phone, d.saleId, d.note].join(' ')).includes(q);
+        return norm([d.customer, d.customerName, d.address, d.city, d.phone, d.saleId, d.note].join(' ')).includes(q);
       }).sort((a, b) => {
         const order = { preparando: 0, em_rota: 1, finalizada: 2 };
         const diff = (order[normalizeDeliveryStatus(a.status)] ?? 9) - (order[normalizeDeliveryStatus(b.status)] ?? 9);
@@ -2564,10 +4229,11 @@
       }
       body.innerHTML = list.map((d) => {
         const sale = salesById.get(d.saleId);
+        const destination = deliveryDestination(d);
         const updated = d.deliveredAt || d.startedAt || d.createdAt;
         return `<tr class="delivery-row" data-delivery-open="${esc(d.id)}" tabindex="0" title="Abrir rota da entrega">
-          <td><strong>${esc(d.customer || 'Cliente')}</strong><span class="sub">${esc(d.phone || 'Sem telefone')}</span></td>
-          <td>${esc(d.address || '—')}<span class="sub">${esc(d.city || '—')}</span></td>
+          <td><strong>${esc(deliveryCustomerName(d))}</strong><span class="sub">${esc(d.phone || 'Sem telefone')}</span></td>
+          <td>${esc(destination || '—')}<span class="sub">${esc(deliveryAddressInfo(d).city || '—')}</span></td>
           <td>${d.saleId ? `<strong>${esc(d.saleId)}</strong>${sale ? `<span class="sub">${esc(money(sale.total))}</span>` : ''}` : '—'}</td>
           <td>${deliveryBadge(d.status)}</td>
           <td class="nowrap">${esc(dtBR(updated))}</td>
@@ -3670,8 +5336,8 @@
     const bySale = new Map((Array.isArray(sales)?sales:[]).map(s=>[String(s.id), s]));
     const rows = deliveries.map(d => {
       const sale = bySale.get(String(d.saleId||''));
-      const cliente = d.customerName || sale.cliente.nome || '?';
-      const pedido = d.saleId || '?';
+      const cliente = deliveryCustomerName(d) || sale?.cliente?.nome || '—';
+      const pedido = d.saleId || '—';
       const entregador = d.driverName || d.driver || d.entregador || d.delivererName || d.courierName || d.motorista || '?';
       const saiuEm = d.leftAt || d.sentAt || d.outAt || d.dispatchedAt || d.startedAt || '';
       const entregueEm = d.deliveredAt || d.completedAt || d.finishedAt || '';
@@ -3694,7 +5360,7 @@
     ctx.root.innerHTML = `${hintHtml('info','Histórico de entregas: pedido/cliente, entregador, data e horário de saída para entrega e data/horário de recebimento.')}
       <div class="card"><div class="card-body">
         <div class="toolbar"><span class="toolbar-count">${deliveries.length} entrega(s)</span></div>
-        ${tableHtml([{l:'Data sada'},{l:'Horrio sada'},{l:'Cliente'},{l:'Pedido'},{l:'Entregador'},{l:'Status entrega'},{l:'Horrio recebimento'},{l:'Data recebimento'}], rows || `<tr><td colspan="8"><div class="empty"><span class="mi">local_shipping</span><strong>Nenhuma entrega registrada.</strong><p>Quando houver entregas, elas aparecerao aqui.</p></div></td></tr>`, 'Nenhuma entrega registrada.', false)}
+        ${tableHtml([{l:'Data saída'},{l:'Horário saída'},{l:'Cliente'},{l:'Pedido'},{l:'Entregador'},{l:'Status entrega'},{l:'Horário recebimento'},{l:'Data recebimento'}], rows || `<tr><td colspan="8"><div class="empty"><span class="mi">local_shipping</span><strong>Nenhuma entrega registrada.</strong><p>Quando houver entregas, elas aparecerão aqui.</p></div></td></tr>`, 'Nenhuma entrega registrada.', false)}
       </div></div>`;
   }
   async function renderRelatorioNovos(ctx) { return renderRelatorio(ctx, { saved: true }); }
@@ -3705,17 +5371,20 @@
 
   function customerFormDefaults() {
     return {
-      nome: '', telefone: '', email: '', cpfCnpj: '', cidade: '', endereco: '', classificacao: '', limiteCredito: 0, toleranciaDias: 0, bloqueado: false, observação: '',
-      cdigo: '', tipoCliente: 'Pessoa física', apelido: '', dataNascimento: '', rg: '', inscricaoEstadual: '', tipoTel: 'Celular', contato: '',
-      situacao: 'Ativo', originalEmail: '', origem: 'erp',
-      cep: '', estado: '', nmero: '', complemento: '', bairro: '', referencia: '',
+      nome: '', telefone: '', email: '', cpfCnpj: '', cidade: '', endereco: '', classificacao: '', limiteCredito: 0, toleranciaDias: 0, bloqueado: false, observacao: '',
+      codigo: '', tipoCliente: 'Pessoa física', apelido: '', dataNascimento: '', rg: '', inscricaoEstadual: '', tipoTel: 'Celular', contato: '',
+      situacao: 'Pendente', originalEmail: '', origem: 'erp',
+      cep: '', estado: '', numero: '', complemento: '', bairro: '', referencia: '',
       enderecos: [], telefones: [], emails: [], anotacoes: []
     };
   }
 
   async function renderClienteCadastro(ctx) {
     await ensureErp();
-    const c = state.customerForm && typeof state.customerForm === 'object' ? { ...customerFormDefaults(), ...state.customerForm } : customerFormDefaults();
+    const srcForm = state.customerForm && typeof state.customerForm === 'object' ? state.customerForm : null;
+    const c = { ...customerFormDefaults(), ...(srcForm || {}) };
+    if (c._editing && !srcForm?.situacao) c.situacao = 'Ativo';
+    const statusValue = customerStatus(c);
     const isNew = !c._editing;
     // hydrate flat address from first endereco if present
     const e0 = Array.isArray(c.enderecos) && c.enderecos[0] ? c.enderecos[0] : null;
@@ -3724,14 +5393,14 @@
       c.estado = c.estado || e0.estado || '';
       c.cidade = c.cidade || e0.cidade || '';
       c.endereco = c.endereco || e0.endereco || '';
-      c.nmero = c.nmero || e0.nmero || '';
+      c.numero = c.numero || e0.numero || e0.nmero || '';
       c.complemento = c.complemento || e0.complemento || '';
       c.bairro = c.bairro || e0.bairro || '';
       c.referencia = c.referencia || e0.referencia || '';
     }
     // hydrate phone/email extras
     const t0 = Array.isArray(c.telefones) && c.telefones[0] ? c.telefones[0] : null;
-    if (t0) { c.tipoTel = c.tipoTel || t0.tipo || 'Celular'; c.telefone = c.telefone || t0.nmero || ''; c.contato = c.contato || t0.contato || ''; }
+    if (t0) { c.tipoTel = c.tipoTel || t0.tipo || 'Celular'; c.telefone = c.telefone || t0.numero || t0.nmero || ''; c.contato = c.contato || t0.contato || ''; }
     const em0 = Array.isArray(c.emails) && c.emails[0] ? c.emails[0] : null;
     if (em0) { c.email = c.email || em0.email || ''; }
 
@@ -3757,12 +5426,14 @@
 
             <div class="cad-section-title">Informações gerais</div>
             <div class="cad-grid">
-              <label class="field cad-col-2"><span>Código</span><input class="input" id="cCdigo" value="${esc(c.cdigo||'')}" placeholder="Automático" autocomplete="off"></label>
+              <label class="field cad-col-2"><span>Código</span><input class="input" id="cCodigo" value="${esc(c.codigo||c.cdigo||'')}" placeholder="Automático" autocomplete="off"></label>
               <label class="field cad-col-3"><span>Tipo de cliente</span><select class="input" id="cTipo">${tipoOpts}</select></label>
               <label class="field cad-col-3" id="cDocWrap"><span id="cDocLabel">CPF</span><input class="input" id="cCpfCnpj" value="${esc(c.cpfCnpj||'')}" placeholder="Somente números" autocomplete="off"></label>
-              <div class="field cad-col-2"><span>Situacao</span>
-                <label class="switch" style="margin-top:8px;"><input type="checkbox" id="cAtivo"${(c.situacao||'Ativo')!=='Inativo' && !c.bloqueado ? ' checked' : ''}><span class="switch-ui"></span><span class="switch-label" id="cAtivoLab">${(c.situacao||'Ativo')!=='Inativo' && !c.bloqueado ? 'Ativo' : 'Inativo'}</span></label>
-              </div>
+              <label class="field cad-col-2"><span>Situação</span>
+                <select class="input" id="cSituacao">
+                  ${['Pendente', 'Ativo', 'Inativo'].map((s) => `<option value="${s}"${statusValue === s ? ' selected' : ''}>${s}</option>`).join('')}
+                </select>
+              </label>
 
               <label class="field cad-col-6"><span>Nome <b class="req">*</b></span><input class="input" id="cNome" value="${esc(c.nome||'')}" placeholder="Nome do cliente" autocomplete="off"></label>
               <label class="field cad-col-3"><span>Apelido</span><input class="input" id="cApelido" value="${esc(c.apelido||'')}" placeholder="Apelido" autocomplete="off"></label>
@@ -3785,8 +5456,8 @@
             <div style="padding:0 18px 18px;">
               <div class="cad-grid">
                 <label class="field cad-col-2"><span>CEP</span><input class="input" id="cCep" value="${esc(c.cep||'')}" placeholder="00000-000" autocomplete="off"></label>
-                <label class="field cad-col-4"><span>Endereço</span><input class="input" id="cEndereao" value="${esc(c.endereco||'')}" placeholder="Rua, Avenida..." autocomplete="off"></label>
-                <label class="field cad-col-2"><span>Número</span><input class="input" id="cNmero" value="${esc(c.nmero||'')}" placeholder="Nº" autocomplete="off"></label>
+                <label class="field cad-col-4"><span>Endereço</span><input class="input" id="cEndereco" value="${esc(c.endereco||'')}" placeholder="Rua, Avenida..." autocomplete="off"></label>
+                <label class="field cad-col-2"><span>Número</span><input class="input" id="cNumero" value="${esc(c.numero||c.nmero||'')}" placeholder="Nº" autocomplete="off"></label>
                 <label class="field cad-col-4"><span>Complemento</span><input class="input" id="cComplemento" value="${esc(c.complemento||'')}" placeholder="Apto, sala..." autocomplete="off"></label>
                 <label class="field cad-col-3"><span>Bairro</span><input class="input" id="cBairro" value="${esc(c.bairro||'')}" placeholder="Bairro" autocomplete="off"></label>
                 <label class="field cad-col-3"><span>Cidade</span><input class="input" id="cCidade" value="${esc(c.cidade||'')}" placeholder="Cidade" autocomplete="off"></label>
@@ -3820,7 +5491,7 @@
             </summary>
             <div style="padding:0 18px 18px;">
               <div class="cad-grid">
-                <label class="field cad-col-12"><span>Observação</span><textarea class="input" id="cObs" rows="4" placeholder="Observações sobre o cliente">${esc(c.observação||'')}</textarea></label>
+                <label class="field cad-col-12"><span>Observação</span><textarea class="input" id="cObs" rows="4" placeholder="Observações sobre o cliente">${esc(c.observacao || c['observação'] || '')}</textarea></label>
               </div>
             </div>
           </details>
@@ -3852,10 +5523,6 @@
     if (tipo) tipo.addEventListener('change', syncTipo);
     syncTipo();
 
-    const ativo = q('cAtivo');
-    const ativoLab = q('cAtivoLab');
-    if (ativo) ativo.addEventListener('change', () => { if (ativoLab) ativoLab.textContent = ativo.checked ? 'Ativo' : 'Inativo'; });
-
     const bloq = q('cBloqueado');
     const bloqLab = q('cBloqLab');
     if (bloq) bloq.addEventListener('change', () => { if (bloqLab) bloqLab.textContent = bloq.checked ? 'Sim' : 'Não'; });
@@ -3865,7 +5532,7 @@
     bindCepLookup(q('cCep'), (data) => {
       if (data.cep && q('cCep')) q('cCep').value = data.cep;
       const set = (ids, val) => { if (!val) return; for (const id of ids) { const el = q(id); if (el) { el.value = val; break; } } };
-      set(['cEndereao','cEndereco','cLogradouro'], data.address);
+      set(['cEndereco','cEndereao','cLogradouro'], data.address);
       set(['cBairro'], data.neighborhood);
       set(['cCidade'], data.city);
       set(['cEstado','cUF'], data.state);
@@ -3882,11 +5549,11 @@
       const nome = (q('cNome').value || '').trim();
       if (!nome) { toast('Informe o nome do cliente.', 'error'); q('cNome').focus(); return; }
       const tipoCliente = (q('cTipo').value || 'Pessoa física').trim();
-      const situacao = (q('cAtivo') && q('cAtivo').checked) ? 'Ativo' : 'Inativo';
+      const situacao = ['Pendente', 'Ativo', 'Inativo'].includes(q('cSituacao')?.value) ? q('cSituacao').value : (isNew ? 'Pendente' : statusValue);
       const payload = {
         ...c,
         nome,
-        cdigo: (q('cCdigo').value || '').trim(),
+        codigo: (q('cCodigo').value || '').trim(),
         tipoCliente,
         cpfCnpj: (q('cCpfCnpj').value || '').trim(),
         situacao,
@@ -3899,8 +5566,8 @@
         email: (q('cEmail').value || '').trim(),
         contato: (q('cContato').value || '').trim(),
         cep: (q('cCep').value || '').trim(),
-        endereco: (q('cEndereao').value || '').trim(),
-        nmero: (q('cNmero').value || '').trim(),
+        endereco: (q('cEndereco').value || '').trim(),
+        numero: (q('cNumero').value || '').trim(),
         complemento: (q('cComplemento').value || '').trim(),
         bairro: (q('cBairro').value || '').trim(),
         cidade: (q('cCidade').value || '').trim(),
@@ -3910,25 +5577,30 @@
         limiteCredito: num(q('cLimite').value),
         toleranciaDias: num(q('cTolerancia').value),
         bloqueado: !!(q('cBloqueado') && q('cBloqueado').checked),
-        observação: (q('cObs').value || '').trim(),
+        observacao: (q('cObs').value || '').trim(),
         originalEmail: c.originalEmail || c.email || '',
+        originalTelefone: c.originalTelefone || c.telefone || '',
+        originalNome: c.originalNome || c.nome || '',
         origem: c.origem || 'erp'
       };
+      delete payload['observação'];
+      delete payload['cdigo'];
+      delete payload['nmero'];
       // also send structured arrays (backend supports them)
-      if (payload.cep || payload.endereco || payload.cidade || payload.bairro || payload.nmero) {
-        payload.enderecos = [{ cep: payload.cep, estado: payload.estado, cidade: payload.cidade, endereco: payload.endereco, nmero: payload.nmero, complemento: payload.complemento, bairro: payload.bairro, referencia: payload.referencia }];
-      }
-      if (payload.telefone || payload.contato) {
-        payload.telefones = [{ tipo: payload.tipoTel, nmero: payload.telefone, contato: payload.contato }];
-      }
-      if (payload.email) {
-        payload.emails = [{ email: payload.email, contato: payload.contato }];
-      }
+      payload.enderecos = (payload.cep || payload.endereco || payload.cidade || payload.bairro || payload.numero)
+        ? [{ cep: payload.cep, estado: payload.estado, cidade: payload.cidade, endereco: payload.endereco, numero: payload.numero, complemento: payload.complemento, bairro: payload.bairro, referencia: payload.referencia }]
+        : [];
+      payload.telefones = (payload.telefone || payload.contato)
+        ? [{ tipo: payload.tipoTel, numero: payload.telefone, contato: payload.contato }]
+        : [];
+      payload.emails = payload.email
+        ? [{ email: payload.email, contato: payload.contato }]
+        : [];
       try {
         await api('/api/customers/upsert', { method: 'POST', body: JSON.stringify({ cliente: payload }) });
         invalidateCustomers();
-        toast(isNew ? 'Cliente cadastrado.' : 'Cliente atualizado.');
-        location.hash = '#/clientes';
+        toast(isNew ? (situacao === 'Pendente' ? 'Cliente cadastrado como Pendente. Consulte e ative em Novos cadastros.' : 'Cliente cadastrado.') : 'Cliente atualizado.');
+        location.hash = situacao === 'Pendente' ? '#/fin-novos-cadastros' : '#/clientes';
       } catch (err) {
         toast(err.message || 'Erro ao salvar cliente.', 'error');
       }
@@ -3942,8 +5614,8 @@
   function openCustomerForm(cust) {
     const isNew = !cust;
     const values = isNew
-      ? { nome: '', telefone: '', email: '', cpfCnpj: '', cidade: '', endereco: '', classificacao: '', limiteCredito: 0, toleranciaDias: 0, bloqueado: false, observação: '' }
-      : { nome: cust.nome || '', telefone: cust.telefone || '', email: cust.email || '', cpfCnpj: cust.cpfCnpj || '', cidade: cust.cidade || '', endereco: cust.endereco || cust['endereco'] || cust['endereco'] || '', classificacao: cust.classificacao || '', limiteCredito: num(cust.limiteCredito), toleranciaDias: num(cust.toleranciaDias), bloqueado: !!cust.bloqueado, observação: cust.observação || '' };
+      ? { nome: '', telefone: '', email: '', cpfCnpj: '', cidade: '', endereco: '', classificacao: '', limiteCredito: 0, toleranciaDias: 0, bloqueado: false, observacao: '' }
+      : { nome: cust.nome || '', telefone: cust.telefone || '', email: cust.email || '', cpfCnpj: cust.cpfCnpj || '', cidade: cust.cidade || '', endereco: cust.endereco || '', classificacao: cust.classificacao || '', limiteCredito: num(cust.limiteCredito), toleranciaDias: num(cust.toleranciaDias), bloqueado: !!cust.bloqueado, observacao: cust.observacao || cust['observação'] || '' };
     const fields = [
       { k: 'nome', l: 'Nome / razão social', req: true },
       { k: 'telefone', l: 'Telefone / WhatsApp', ph: 'Ex.: 35999990000' },
@@ -3955,7 +5627,7 @@
       { k: 'limiteCredito', l: 'Limite de crédito', t: 'money' },
       { k: 'toleranciaDias', l: 'Tolerância (dias)', t: 'number', help: 'Dias de tolerância após o vencimento antes de considerar dívida em atraso.' },
       { k: 'bloqueado', l: 'Cliente bloqueado (dívida vencida)', t: 'check' },
-      { k: 'observação', l: 'Observação', t: 'textarea', full: true }
+      { k: 'observacao', l: 'Observação', t: 'textarea', full: true }
     ];
     openForm({
       title: isNew ? 'Novo cliente' : 'Editar cliente',
@@ -3964,7 +5636,7 @@
       onSubmit: async (out) => {
         const nome = String(out.nome || '').trim();
         if (nome.length < 2) throw new Error('Informe o nome do cliente.');
-        const payload = { ...out, nome, email: String(out.email || '').trim(), telefone: String(out.telefone || '').trim(), originalEmail: cust.email || '', origem: cust.origem || 'erp' };
+        const payload = { ...out, nome, email: String(out.email || '').trim(), telefone: String(out.telefone || '').trim(), originalEmail: cust.email || '', originalTelefone: cust.telefone || '', originalNome: cust.nome || '', origem: cust.origem || 'erp' };
         await api('/api/customers/upsert', { method: 'POST', body: JSON.stringify({ cliente: payload }) });
         invalidateCustomers();
         toast(isNew ? 'Cliente cadastrado.' : 'Cliente atualizado.');
@@ -3972,103 +5644,681 @@
       }
     });
   }
+  function customerCityLabel(c) {
+    const city = String(c?.cidade || '').trim();
+    const uf = String(c?.estado || '').trim().toUpperCase();
+    if (!city && !uf) return '';
+    if (!city) return uf;
+    if (!uf) return city;
+    const tail = city.split(/[\s,\-/]+/).filter(Boolean).pop() || '';
+    if (tail.toUpperCase() === uf) return city;
+    return `${city} - ${uf}`;
+  }
+  function customerAddressLabel(c) {
+    const street = String(c?.endereco || '').trim();
+    const numero = String(c?.numero || '').trim();
+    const bairro = String(c?.bairro || '').trim();
+    const complemento = String(c?.complemento || '').trim();
+    const cep = String(c?.cep || '').trim();
+    let line = street;
+    if (numero) line = line ? `${line}, ${numero}` : numero;
+    if (complemento) line = line ? `${line} - ${complemento}` : complemento;
+    const parts = [];
+    if (line) parts.push(line);
+    if (bairro && !line.toLowerCase().includes(bairro.toLowerCase())) parts.push(bairro);
+    if (cep) parts.push(`CEP ${cep}`);
+    return parts.join(' - ');
+  }
+  function formatCustomerDocument(value) {
+    const d = digits(value);
+    if (d.length === 11) return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+    if (d.length === 14) return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+    return String(value || '').trim() || '—';
+  }
+  function customerStatus(c) {
+    const s = norm(c?.situacao || '').trim();
+    if (s === 'pendente') return 'Pendente';
+    if (s === 'inativo') return 'Inativo';
+    return 'Ativo';
+  }
+  function customerStatusBadge(c) {
+    const s = customerStatus(c);
+    const cls = s === 'Pendente' ? 'amber' : s === 'Inativo' ? 'red' : 'green';
+    return `<span class="badge ${cls}">${esc(s)}</span>`;
+  }
+  function customerLookupPayload(c) {
+    return {
+      key: String(c?.email || c?.telefone || c?.nome || ''),
+      email: c?.email || '',
+      telefone: c?.telefone || '',
+      nome: c?.nome || ''
+    };
+  }
+  function syncCustomerCache(updated) {
+    if (!updated || !Array.isArray(state.customersData)) return;
+    const idx = state.customersData.findIndex((x) => {
+      if (updated.email && String(x.email || '').toLowerCase() === String(updated.email || '').toLowerCase()) return true;
+      if (updated.telefone && digits(x.telefone) && digits(x.telefone) === digits(updated.telefone)) return true;
+      return updated.nome && String(x.nome || '').trim().toLowerCase() === String(updated.nome || '').trim().toLowerCase();
+    });
+    if (idx >= 0) state.customersData[idx] = { ...state.customersData[idx], ...updated };
+  }
+  function showCreditCheckResult(cust, result, onDone) {
+    const ok = result?.status === 'ok';
+    const isPendente = customerStatus(cust) === 'Pendente';
+    const modeNote = result?.modo === 'externo'
+      ? `Consulta realizada via <strong>${esc(result.provedor || 'SPC / Serasa')}</strong>.`
+      : `A integração com SPC/Serasa não está configurada no servidor. Foi feita a <strong>análise rápida interna</strong> (validação de CPF/CNPJ, bloqueio e contas vencidas). Para consultar os birôs, configure em <a href="#/config-consulta-credito"><strong>Configurações → Consulta SPC/Serasa</strong></a>.`;
+    const statusBadge = ok
+      ? '<span class="badge green"><span class="mi">verified</span>Sem restrições</span>'
+      : '<span class="badge red"><span class="mi">warning</span>Com restrições</span>';
+    const checks = (result?.checagens || []).map((c) => `<div class="mini-item"><span class="mi" style="color:${c.ok ? 'var(--green)' : 'var(--red)'}">${c.ok ? 'check_circle' : 'error'}</span><div><strong>${esc(c.label || '')}</strong><small>${esc(c.detail || '')}</small></div></div>`).join('');
+    const restricoes = (result?.restricoes || []).length
+      ? `<div class="section-label" style="margin-top:12px"><span class="mi">warning</span>Restrições encontradas</div><div class="tags">${result.restricoes.map((r) => `<span class="badge red">${esc(r)}</span>`).join('')}</div>`
+      : '';
+    const body = `
+      <div class="hint" style="margin-bottom:12px;${ok ? '' : 'border-color:#f3c7c1;background:#fff6f4;'}">
+        <span class="mi" style="color:${ok ? 'var(--green)' : 'var(--red)'}">${ok ? 'verified_user' : 'report_problem'}</span>
+        <div style="flex:1">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px"><strong>${ok ? 'Tudo OK na consulta' : 'Atenção na consulta'}</strong>${statusBadge}</div>
+          <p style="margin:0 0 4px">${esc(result?.resumo || '')}</p>
+          <small class="muted">${esc(result?.provedor || '')} • ${esc(dtBR(result?.consultadoEm))}</small>
+        </div>
+      </div>
+      <div class="card" style="margin-bottom:12px"><div class="card-body" style="padding:12px 14px">${checks || '<span class="muted">Sem detalhes adicionais.</span>'}</div></div>
+      ${restricoes}
+      <div class="hint info" style="margin-top:12px"><span class="mi">info</span><div>${modeNote}</div></div>`;
+    const foot = `
+      <button class="btn" type="button" data-credit-close>Fechar</button>
+      ${isPendente && !ok ? '<button class="btn" type="button" data-credit-force><span class="mi">how_to_reg</span>Ativar mesmo assim</button>' : ''}
+      ${isPendente && ok ? '<button class="btn primary" type="button" data-credit-activate><span class="mi">how_to_reg</span>Ativar cliente</button>' : ''}`;
+    openModal({
+      title: 'Resultado da consulta',
+      subtitle: `${cust.nome || 'Cliente'} • ${result?.documentoLabel || 'Documento'} ${formatCustomerDocument(result?.documento || cust.cpfCnpj)}`,
+      size: 'lg',
+      body,
+      foot,
+      onMount(m) {
+        m.querySelector('[data-credit-close]')?.addEventListener('click', closeModal);
+        m.querySelector('[data-credit-activate]')?.addEventListener('click', async (e) => {
+          const btn = e.currentTarget;
+          btn.disabled = true;
+          btn.innerHTML = '<span class="mi spin">sync</span>Ativando...';
+          await activateCustomer(cust, false, onDone);
+        });
+        m.querySelector('[data-credit-force]')?.addEventListener('click', async () => {
+          const yes = await confirmDialog('Ativar mesmo assim', 'A consulta encontrou restrições. Deseja ativar o cliente mesmo assim?', 'Ativar cliente', false);
+          if (!yes) { showCreditCheckResult(cust, result, onDone); return; }
+          await activateCustomer(cust, true, onDone);
+        });
+      }
+    });
+  }
+  async function activateCustomer(cust, force, onDone, opts = {}) {
+    try {
+      const payload = { ...customerLookupPayload(cust), force: !!force };
+      if (opts && opts.limit !== undefined && opts.limit !== null && Number.isFinite(Number(opts.limit))) {
+        payload.limiteCredito = Math.max(0, Number(opts.limit) || 0);
+      }
+      const res = await api('/api/customers/activate', {
+        method: 'POST',
+        body: JSON.stringify({ cliente: payload })
+      });
+      if (res?.customer) syncCustomerCache(res.customer);
+      invalidateCustomers();
+      closeModal();
+      toast(opts?.successMessage || 'Cliente ativado e disponível em Clientes.');
+      if (typeof onDone === 'function') await onDone(res?.customer || null);
+      else await renderRoute();
+      return res?.customer || null;
+    } catch (err) {
+      toast(err.message || 'Não foi possível ativar o cliente.', 'error');
+      return null;
+    }
+  }
+  function openCreditLimitInfo(cust) {
+    if (!cust) return;
+    const info = cust.creditoLiberacao || {};
+    const eligible = info.elegivel === true;
+    const reasons = Array.isArray(info.motivos) ? info.motivos.filter(Boolean) : [];
+    const restrictions = Array.isArray(info.restricoes) ? info.restricoes.filter(Boolean) : [];
+    const whenText = eligible
+      ? `Liberação imediata — ${dateBR(info.liberacaoEm || todaySP())}`
+      : info.previsaoLiberacao
+        ? `Previsão de liberação: ${dateBR(info.previsaoLiberacao)}`
+        : 'Sem previsão de liberação';
+    const whenBadge = eligible
+      ? '<span class="badge green">Disponível agora</span>'
+      : info.previsaoLiberacao
+        ? '<span class="badge amber">Aguardando 3 meses</span>'
+        : '<span class="badge red">Indisponível</span>';
+    const limitValue = eligible ? num(info.limiteLiberar || 0) : num(info.limitePrevisto || 0);
+    const limitLabel = eligible ? 'Limite que será liberado' : 'Limite previsto (quando liberar)';
+    const limitHtml = eligible
+      ? `<div style="font-size:30px;font-weight:800;color:var(--green);line-height:1.1;">${esc(money(info.limiteLiberar || 0))}</div>
+         <div class="muted" style="font-size:12px;margin-top:4px;">Calculado pela média mensal de compras do cliente (${esc(money(info.mediaMensal || 0))}).</div>`
+      : `<div style="font-size:26px;font-weight:800;color:#8b7770;line-height:1.1;">${limitValue > 0 ? esc(money(limitValue)) : '—'}</div>
+         <div class="muted" style="font-size:12px;margin-top:4px;">${restrictions.length ? 'Limite bloqueado enquanto houver restrições no cadastro.' : 'Valor estimado pela média mensal; será confirmado quando o cliente completar os requisitos.'}</div>`;
+    const reasonsHtml = reasons.length
+      ? `<div style="margin-top:8px"><div style="font-size:11px;font-weight:700;color:#8a3c36;margin-bottom:4px;text-transform:uppercase;letter-spacing:.4px;">Pendências para liberar o crédito</div><div class="tags">${reasons.map((r) => `<span class="badge red">${esc(r)}</span>`).join(' ')}</div></div>`
+      : '';
+    const currentLimit = num(cust.limiteCredito || 0);
+    const alreadyReleased = eligible && currentLimit === limitValue && !!cust.creditoLiberadoEm;
+    const releasedNote = alreadyReleased
+      ? `<div class="muted" style="font-size:12px;margin-top:7px;"><strong style="color:var(--green)">Limite já liberado</strong> em ${esc(dtBR(cust.creditoLiberadoEm))}.</div>`
+      : eligible
+        ? `<div class="muted" style="font-size:12px;margin-top:7px;">Clique em <strong>Liberar limite</strong> para aplicar esse valor ao cadastro do cliente.</div>`
+        : '';
+    const body = `
+      <div class="hint" style="margin-bottom:12px;${eligible ? 'border-color:#bfe6cc;background:#f0fbf4;' : 'border-color:#f6dfc9;background:#fff8f0;'}">
+        <span class="mi" style="color:${eligible ? 'var(--green)' : '#d97706'}">${eligible ? 'payments' : 'money_off'}</span>
+        <div style="flex:1">
+          <strong>${eligible ? (alreadyReleased ? 'Crédito liberado para este cliente' : 'Crédito disponível para liberação') : 'Crédito ainda não liberado'}</strong>
+          <p style="margin:3px 0 0">${esc(eligible ? 'Cliente com mais de 3 meses de compras sem nenhum atraso e sem restrições.' : 'O ícone de dinheiro fica apagado até o cliente cumprir a regra: mais de 3 meses de compras sem nenhum atraso e sem restrições.')}</p>
+          ${reasonsHtml}
+        </div>
+      </div>
+      <div class="section-label" style="margin-top:0"><span class="mi">event</span>Quando será liberado</div>
+      <div class="card" style="margin-bottom:10px"><div class="card-body" style="padding:12px 14px">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${whenBadge}<strong>${esc(whenText)}</strong></div>
+        <div class="muted" style="font-size:12px;margin-top:6px;">Regra: ${esc(info.regra || 'Mais de 3 meses de compras sem nenhum atraso e sem restrições.')}</div>
+        ${info.dataElegibilidade ? `<div class="muted" style="font-size:12px;margin-top:2px;">Data em que completa 3 meses de compras: ${esc(dateBR(info.dataElegibilidade))}</div>` : ''}
+      </div></div>
+      <div class="section-label"><span class="mi">payments</span>${esc(limitLabel)}</div>
+      <div class="card" style="margin-bottom:10px"><div class="card-body" style="padding:12px 14px">${limitHtml}${releasedNote}</div></div>
+      <div class="section-label"><span class="mi">person</span>Dados usados no cálculo</div>
+      <div class="kv kv-customer" style="margin-bottom:4px">
+        <dt>Cliente</dt><dd>${esc(cust.nome || '—')}</dd>
+        <dt>CPF/CNPJ</dt><dd>${esc(formatCustomerDocument(cust.cpfCnpj))}</dd>
+        <dt>Limite atual</dt><dd>${esc(money(currentLimit))}</dd>
+        <dt>Compras registradas</dt><dd>${esc(fmtNum(info.quantidadeCompras || 0))}</dd>
+        <dt>Total comprado</dt><dd>${esc(money(info.totalCompras || 0))}</dd>
+        <dt>Tempo de compras</dt><dd>${esc(String(info.mesesCompras || 0))} mês(es)</dd>
+        <dt>Primeira compra</dt><dd>${esc(info.primeiraCompra ? dateBR(info.primeiraCompra) : '—')}</dd>
+        <dt>Última compra</dt><dd>${esc(info.ultimaCompra ? dateBR(info.ultimaCompra) : '—')}</dd>
+        <dt>Média mensal de compras</dt><dd>${esc(money(info.mediaMensal || 0))}</dd>
+      </div>`;
+    const foot = eligible
+      ? `<button class="btn" type="button" data-credit-info-close>Fechar</button>${alreadyReleased
+          ? `<button class="btn" type="button" disabled><span class="mi">check_circle</span>Limite já liberado</button>`
+          : `<button class="btn primary" type="button" data-credit-release><span class="mi">payments</span>Liberar ${esc(money(info.limiteLiberar || 0))}</button>`}`
+      : `<button class="btn" type="button" data-credit-info-close>Fechar</button>`;
+    openModal({
+      title: 'Limite de crédito',
+      subtitle: `${cust.nome || 'Cliente'} • ${formatCustomerDocument(cust.cpfCnpj)}`,
+      size: 'lg',
+      body,
+      foot,
+      onMount(m) {
+        m.querySelector('[data-credit-info-close]')?.addEventListener('click', closeModal);
+        m.querySelector('[data-credit-release]')?.addEventListener('click', async (e) => {
+          const btn = e.currentTarget;
+          btn.disabled = true;
+          btn.innerHTML = '<span class="mi spin">sync</span>Liberando limite...';
+          try {
+            const res = await api('/api/customers/release-credit', {
+              method: 'POST',
+              body: JSON.stringify({ cliente: customerLookupPayload(cust) })
+            });
+            if (res?.customer) syncCustomerCache(res.customer);
+            invalidateCustomers();
+            toast(`Limite de ${money(info.limiteLiberar || 0)} liberado para ${cust.nome || 'o cliente'}.`);
+            closeModal();
+            await renderRoute();
+          } catch (err) {
+            toast(err.message || 'Não foi possível liberar o limite.', 'error');
+            btn.disabled = false;
+            btn.innerHTML = `<span class="mi">payments</span>Liberar ${esc(money(info.limiteLiberar || 0))}`;
+          }
+        });
+      }
+    });
+  }
+  function openApproveCustomer(cust, initial = {}) {
+    if (!cust) return;
+    const cc = cust.consultaCredito;
+    const limitValue = initial && initial.limit !== undefined && initial.limit !== null && initial.limit !== ''
+      ? initial.limit
+      : num(cust.limiteCredito || 0);
+    const restricoes = Array.isArray(cc?.restricoes) ? cc.restricoes.filter(Boolean) : [];
+    let pendTitle = '';
+    let pendDesc = '';
+    let pendTone = 'amber';
+    let pendIcon = 'pending_actions';
+    if (cust.bloqueado) {
+      pendTone = 'red'; pendIcon = 'block';
+      pendTitle = 'Cliente bloqueado';
+      pendDesc = 'Existe bloqueio no cadastro deste cliente. Desbloqueie antes de liberar.';
+    } else if (!cc || !cc.consultadoEm) {
+      pendTone = 'amber'; pendIcon = 'manage_search';
+      pendTitle = 'Pendência: consulta SPC/Serasa não realizada';
+      pendDesc = 'Faça a consulta do cliente antes de liberar o cadastro.';
+    } else if (cc.status === 'ok') {
+      pendTone = 'green'; pendIcon = 'verified_user';
+      pendTitle = 'Sem pendências';
+      pendDesc = cc.resumo || 'Nenhuma restrição encontrada na consulta.';
+    } else {
+      pendTone = 'red'; pendIcon = 'report_problem';
+      pendTitle = 'Cliente com pendências';
+      pendDesc = cc.resumo || 'A consulta encontrou restrições para este cliente.';
+    }
+    const pendStyle = pendTone === 'green'
+      ? 'border-color:#bfe6cc;background:#f0fbf4;'
+      : pendTone === 'red'
+        ? 'border-color:#f3c7c1;background:#fff6f4;'
+        : 'border-color:#f6dfc9;background:#fff8f0;';
+    const pendIconColor = pendTone === 'green' ? 'var(--green)' : pendTone === 'red' ? 'var(--red)' : '#d97706';
+    const ccLabel = cc && cc.consultadoEm
+      ? `${cc.status === 'ok' ? '<span class="badge green">Sem restrições</span>' : '<span class="badge red">Com restrições</span>'} <span class="muted">${esc(cc.provedor || '')} • ${esc(dtBR(cc.consultadoEm))}</span>`
+      : '<span class="badge">Não realizada</span>';
+    const addressLabel = customerAddressLabel(cust);
+    const restricoesHtml = restricoes.length
+      ? `<div style="margin-top:8px"><div style="font-size:11px;font-weight:700;color:#8a3c36;margin-bottom:4px;text-transform:uppercase;letter-spacing:.4px;">Restrições encontradas</div><div class="tags">${restricoes.map((r) => `<span class="badge red">${esc(r)}</span>`).join(' ')}</div></div>`
+      : '';
+    const body = `
+      <div class="hint" style="margin-bottom:12px;${pendStyle}">
+        <span class="mi" style="color:${pendIconColor}">${pendIcon}</span>
+        <div style="flex:1">
+          <strong>${esc(pendTitle)}</strong>
+          <p style="margin:3px 0 0">${esc(pendDesc)}</p>
+          ${restricoesHtml}
+        </div>
+      </div>
+      <div class="section-label" style="margin-top:0"><span class="mi">person</span>Informações do cliente</div>
+      <div class="kv kv-customer" style="margin-bottom:12px">
+        ${cust.codigo ? `<dt>Código</dt><dd>${esc(cust.codigo)}</dd>` : ''}
+        <dt>Telefone</dt><dd>${esc(cust.telefone || '—')}</dd>
+        <dt>E-mail</dt><dd>${esc(cust.email || '—')}</dd>
+        <dt>CPF/CNPJ</dt><dd>${esc(formatCustomerDocument(cust.cpfCnpj))}</dd>
+        <dt>Cidade / UF</dt><dd>${esc(customerCityLabel(cust) || '—')}</dd>
+        <dt>Endereço</dt><dd>${esc(addressLabel || '—')}</dd>
+        <dt>Situação atual</dt><dd>${customerStatusBadge(cust)}${cust.bloqueado ? ' <span class="badge red">Bloqueado</span>' : ''}</dd>
+        <dt>Consulta SPC/Serasa</dt><dd>${ccLabel}</dd>
+        <dt>Limite atual</dt><dd>${esc(money(cust.limiteCredito || 0))}</dd>
+      </div>
+      <div class="card" style="margin-bottom:4px"><div class="card-body" style="padding:12px 14px">
+        <div class="section-label" style="margin-top:0"><span class="mi">payments</span>Limite de crédito a liberar</div>
+        <label class="field"><span>Escolha o valor do limite (R$)</span>
+          <input class="input" id="approveLimit" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(limitValue)}" placeholder="0,00">
+          <small class="help">Informe o valor máximo de crédito que será liberado para este cliente. Use 0 para liberar sem limite. Clientes com restrição ou sem consulta OK só podem ser liberados com limite 0.</small>
+        </label>
+      </div></div>
+      <div class="hint info" style="margin-top:10px"><span class="mi">info</span><div>Ao clicar em <strong>Liberar</strong>, o cliente sai de <strong>Novos cadastros</strong> e passa para a aba <strong>Clientes</strong> com situação <strong>Ativo</strong>.</div></div>`;
+    const foot = `
+      <button class="btn" type="button" data-approve-close>Fechar</button>
+      <button class="btn primary" type="button" data-approve-release><span class="mi">how_to_reg</span>Liberar</button>`;
+    openModal({
+      title: 'Aprovar cliente',
+      subtitle: `${cust.nome || 'Cliente'} • ${formatCustomerDocument(cust.cpfCnpj)}`,
+      size: 'lg',
+      body,
+      foot,
+      onMount(m) {
+        m.classList.add('customer-detail-modal');
+        m.querySelector('[data-approve-close]')?.addEventListener('click', closeModal);
+        m.querySelector('[data-approve-release]')?.addEventListener('click', async (e) => {
+          const btn = e.currentTarget;
+          const limitRaw = m.querySelector('#approveLimit')?.value;
+          const limit = Number(String(limitRaw ?? '0').replace(',', '.')) || 0;
+          if (limit < 0) { toast('Informe um limite válido (0 ou maior).', 'error'); return; }
+          if (cust.bloqueado) { toast('Desbloqueie o cliente antes de liberar.', 'error'); return; }
+          const consultada = !!(cc && cc.consultadoEm);
+          const consultaOk = !!(consultada && cc.status === 'ok');
+          const comRestricao = !!(consultada && cc.status !== 'ok');
+          if (limit > 0 && !consultaOk) {
+            await alertDialog(
+              'Limite não permitido',
+              comRestricao
+                ? 'Este cliente possui restrições na consulta SPC/Serasa e não pode receber limite de crédito. O site não vai liberar o cadastro com limite. Para liberar mesmo assim, informe limite R$ 0,00 (sem limite).'
+                : 'Este cliente ainda não possui consulta SPC/Serasa com resultado OK e não pode receber limite de crédito. O site não vai liberar o cadastro com limite. Para liberar mesmo assim, informe limite R$ 0,00 (sem limite) ou faça a consulta primeiro.',
+              'Entendi'
+            );
+            openApproveCustomer(cust, { limit: limitRaw });
+            return;
+          }
+          let force = false;
+          if (limit <= 0) {
+            const yes = await confirmDialog(
+              'Você tem certeza?',
+              'Você tem certeza que quer liberar esse cliente? Ele está com a situação Pendente ou possui restrições. O cliente será liberado sem limite de crédito.',
+              'Sim, liberar cliente',
+              false
+            );
+            if (!yes) { openApproveCustomer(cust, { limit: '0' }); return; }
+            force = true;
+          } else if (!consultaOk) {
+            return;
+          }
+          btn.disabled = true;
+          btn.innerHTML = '<span class="mi spin">sync</span>Liberando...';
+          const updated = await activateCustomer(cust, force, async () => { await renderRoute(); }, {
+            limit,
+            successMessage: limit > 0
+              ? 'Cliente liberado com limite de crédito e disponível em Clientes.'
+              : 'Cliente liberado sem limite de crédito e disponível em Clientes.'
+          });
+          if (!updated) {
+            btn.disabled = false;
+            btn.innerHTML = '<span class="mi">how_to_reg</span>Liberar';
+          }
+        });
+      }
+    });
+  }
+  async function consultCustomerCredit(cust, opts = {}) {
+    if (!digits(cust?.cpfCnpj)) {
+      const goEdit = await confirmDialog('CPF/CNPJ obrigatório', 'Para consultar SPC/Serasa é necessário informar o CPF ou CNPJ do cliente. Deseja abrir o cadastro para preencher?', 'Editar cliente', false);
+      if (goEdit) {
+        state.customerForm = { ...customerFormDefaults(), ...cust, originalEmail: cust.email || '', originalTelefone: cust.telefone || '', originalNome: cust.nome || '', _editing: true };
+        location.hash = '#/cliente-cadastro';
+      }
+      return;
+    }
+    const onDone = opts.onDone || (async () => { await renderRoute(); });
+    openModal({
+      title: 'Consultar cliente',
+      subtitle: `${cust.nome || 'Cliente'} • SPC / Serasa`,
+      body: `<div class="empty" style="padding:26px 10px"><span class="mi spin">sync</span><strong>Consultando cliente...</strong><p>Validando documento e verificando restrições.</p></div>`,
+      foot: `<button class="btn" type="button" data-credit-close>Fechar</button>`,
+      onMount(m) { m.querySelector('[data-credit-close]')?.addEventListener('click', closeModal); }
+    });
+    try {
+      const res = await api('/api/customers/credit-check', {
+        method: 'POST',
+        body: JSON.stringify({ cliente: customerLookupPayload(cust) })
+      });
+      const updated = res?.customer || cust;
+      if (res?.customer) syncCustomerCache(res.customer);
+      if (typeof onDone === 'function') { try { await onDone(); } catch { /* ignore */ } }
+      showCreditCheckResult(updated, res?.result || {}, onDone);
+    } catch (err) {
+      toast(err.message || 'Não foi possível consultar o cliente.', 'error');
+      if (typeof opts.onDone === 'function') await opts.onDone();
+      else closeModal();
+    }
+  }
+
   function openCustomerDetail(cust) {
     const compras = cust.compras || [];
-    const kv = `<div class="kv" style="margin-bottom:12px">
+    const addressLabel = customerAddressLabel(cust);
+    const cc = cust.consultaCredito;
+    const isPendente = customerStatus(cust) === 'Pendente';
+    const ccLabel = cc && cc.consultadoEm
+      ? `${cc.status === 'ok' ? '<span class="badge green">Sem restrições</span>' : '<span class="badge red">Com restrições</span>'} <span class="muted">${esc(cc.provedor || '')} • ${esc(dtBR(cc.consultadoEm))}</span>${cc.resumo ? `<span class="sub">${esc(cc.resumo)}</span>` : ''}`
+      : '<span class="badge">Não realizada</span>';
+    const kv = `<div class="kv kv-customer" style="margin-bottom:12px">
+      ${cust.codigo ? `<dt>Código</dt><dd>${esc(cust.codigo)}</dd>` : ''}
       <dt>Telefone</dt><dd>${esc(cust.telefone || '—')}</dd>
       <dt>E-mail</dt><dd>${esc(cust.email || '—')}</dd>
-      <dt>CPF/CNPJ</dt><dd>${esc(cust.cpfCnpj || '—')}</dd>
-      <dt>Cidade</dt><dd>${esc(cust.cidade || '—')}</dd>
-      <dt>Endereço</dt><dd>${esc(cust.endereco || cust['endereco'] || cust['endereco'] || '—')}</dd>
+      <dt>CPF/CNPJ</dt><dd>${esc(formatCustomerDocument(cust.cpfCnpj))}</dd>
+      <dt>Cidade / UF</dt><dd>${esc(customerCityLabel(cust) || '—')}</dd>
+      <dt>Endereço</dt><dd>${esc(addressLabel || '—')}</dd>
+      ${cust.referencia ? `<dt>Referência</dt><dd>${esc(cust.referencia)}</dd>` : ''}
       <dt>Classificação</dt><dd>${esc(cust.classificacao || '—')}</dd>
       <dt>Limite de crédito</dt><dd>${esc(money(cust.limiteCredito || 0))}</dd>
       <dt>Tolerância</dt><dd>${esc(fmtNum(cust.toleranciaDias || 0))} dia(s)</dd>
-      <dt>Situacao</dt><dd>${cust.bloqueado ? '<span class="badge red">Bloqueado</span>' : '<span class="badge green">Liberado</span>'}</dd>
-      <dt>Observação</dt><dd>${esc(cust.observação || '—')}</dd>
+      <dt>Situação</dt><dd>${customerStatusBadge(cust)}${cust.bloqueado ? ' <span class="badge red">Bloqueado</span>' : ''}</dd>
+      <dt>Consulta SPC/Serasa</dt><dd>${ccLabel}</dd>
+      <dt>Observação</dt><dd>${esc(cust.observacao || cust['observação'] || '—')}</dd>
     </div>
     <div class="section-label"><span class="mi">history</span>Historico de compras (${compras.length})</div>
     ${tableHtml([{ l: 'Data' }, { l: 'Venda' }, { l: 'Pagamento' }, { l: 'Itens', cls: 'num' }, { l: 'Total', cls: 'num' }], compras.map((s) => `<tr><td class="nowrap">${esc(dtBR(s.criadoEm))}</td><td class="nowrap"><strong>${esc(s.id)}</strong></td><td>${badge(payLabelSale(s))}</td><td class="num">${esc(fmtNum((s.itens || []).length))}</td><td class="num strong">${esc(money(s.total))}</td></tr>`).join(''), 'Nenhuma compra registrada para este cliente.', false)}`;
+    const foot = `<button class="btn" type="button" data-close>Fechar</button><button class="btn" type="button" data-credit-cust><span class="mi">manage_search</span>Consultar cliente</button>${isPendente && cc?.status === 'ok' ? '<button class="btn primary" type="button" data-activate-cust><span class="mi">how_to_reg</span>Ativar cliente</button>' : ''}<button class="btn ${isPendente && cc?.status === 'ok' ? '' : 'primary'}" type="button" data-edit-cust><span class="mi">edit</span>Editar cliente</button>`;
     openModal({
-      title: cust.nome || 'Cliente', subtitle: `Cliente desde ${cust.criadoEm ? dateBR(spDay(cust.criadoEm)) : '—'}`, size: 'lg', body: kv,
-      foot: `<button class="btn" type="button" data-close>Fechar</button><button class="btn primary" type="button" data-edit-cust><span class="mi">edit</span>Editar cliente</button>`,
+      title: cust.nome || 'Cliente', subtitle: `Cliente desde ${cust.criadoEm ? dateBR(spDay(cust.criadoEm)) : '—'}`, size: 'lg', body: kv, foot,
       onMount(m) {
-        m.querySelector('[data-close]').addEventListener('click', closeModal);
-        m.querySelector('[data-edit-cust]').addEventListener('click', () => { closeModal(); openCustomerForm(cust); });
+        m.classList.add('customer-detail-modal');
+        m.querySelector('[data-close]')?.addEventListener('click', closeModal);
+        m.querySelector('[data-edit-cust]')?.addEventListener('click', () => { closeModal(); openCustomerForm(cust); });
+        m.querySelector('[data-credit-cust]')?.addEventListener('click', () => { consultCustomerCredit(cust, { onDone: async () => { await renderRoute(); } }); });
+        m.querySelector('[data-activate-cust]')?.addEventListener('click', async () => { await activateCustomer(cust, false, async () => { await renderRoute(); }); });
       }
     });
   }
   async function renderClientes(ctx) {
-    await ensureErp(); const customers = await getCustomers();
-    const ui = state.ui['clientes'] || (state.ui['clientes'] = { q: '', cls: '' });
-    const actionsEl = ctx.setActions(`<button class="btn primary" type="button" data-new-cust><span class="mi">person_add</span>Novo cliente</button>`);
+    await ensureErp(); const customers = await getCustomers(true);
+    const ui = state.ui['clientes'] || (state.ui['clientes'] = { q: '', cls: '', status: '' });
+    if (ui.status === undefined) ui.status = '';
+    const actionsEl = ctx.setActions(`
+      <a class="btn" href="#/fin-novos-cadastros"><span class="mi">pending_actions</span>Novos cadastros</a>
+      <button class="btn primary" type="button" data-new-cust><span class="mi">person_add</span>Novo cliente</button>
+    `);
     const listAll = () => customers.slice().sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
-    ctx.root.innerHTML = `${hintHtml('info', 'Cadastro completo de clientes usado pelo PDV e pelo ERP. A classificação define tolerância e bloqueio por dívida vencida; o histórico de compras vem das vendas registradas no PDV.')}
+    const customerKey = (c) => String(c.email || c.telefone || c.nome || '');
+    ctx.root.innerHTML = `${hintHtml('info', 'Cadastro completo de clientes usado pelo PDV e pelo ERP. Clientes novos entram como <strong>Pendente</strong>: consulte no SPC/Serasa e ative para liberar o cliente aqui. O ícone de <strong>dinheiro</strong> fica apagado para clientes com restrições e só acende após <strong>mais de 3 meses de compras sem nenhum atraso</strong>; o sistema acompanha as vendas registradas e, quando o cliente cumpre os requisitos, clique no ícone para ver o valor calculado e <strong>liberar o limite</strong>.')}
+      <div id="cliPendingBanner"></div>
       <div id="cliKpis"></div>
       <div class="card"><div class="card-body">
         <div class="toolbar">
           <div class="input-search"><span class="mi">search</span><input class="input" id="cliSearch" placeholder="Buscar por nome, telefone, e-mail, cidade..." value="${esc(ui.q)}" autocomplete="off"></div>
+          <select class="select" id="cliStatus" style="max-width:190px">
+            <option value=""${ui.status === '' ? ' selected' : ''}>Ativos e inativos</option>
+            <option value="ativo"${ui.status === 'ativo' ? ' selected' : ''}>Ativos</option>
+            <option value="inativo"${ui.status === 'inativo' ? ' selected' : ''}>Inativos</option>
+            <option value="pendente"${ui.status === 'pendente' ? ' selected' : ''}>Pendentes</option>
+            <option value="todos"${ui.status === 'todos' ? ' selected' : ''}>Todos</option>
+          </select>
           <select class="select" id="cliCls" style="max-width:210px"><option value="">Todas as classificações</option>${classOptions().map((c) => `<option value="${esc(c)}"${ui.cls === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
           <span class="toolbar-count" id="cliCount"></span>
         </div>
-        <div class="table-wrap"><table class="table"><thead><tr><th>Cliente</th><th>Contato</th><th>Cidade</th><th>Classificação</th><th class="num">Limite</th><th class="num">Compras</th><th class="num">Total comprado</th><th>Status</th><th></th></tr></thead><tbody id="cliBody"></tbody></table></div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Cliente</th><th>Contato</th><th>Cidade / UF</th><th>Classificação</th><th class="num">Limite</th><th class="num">Compras</th><th class="num">Total comprado</th><th>Situação</th><th></th></tr></thead><tbody id="cliBody"></tbody></table></div>
       </div></div>`;
     function paint() {
       const q = norm(ui.q || '').trim();
-      const all = listAll();
-      const list = all.filter((c) => {
+      const allBase = listAll();
+      const activeBase = allBase.filter((c) => customerStatus(c) !== 'Pendente');
+      const pending = allBase.filter((c) => customerStatus(c) === 'Pendente');
+      const scope = ui.status === '' ? activeBase : (ui.status === 'todos' ? allBase : allBase.filter((c) => customerStatus(c) === (ui.status === 'ativo' ? 'Ativo' : ui.status === 'inativo' ? 'Inativo' : 'Pendente')));
+      const list = scope.filter((c) => {
         if (ui.cls && String(c.classificacao || '') !== ui.cls) return false;
         if (!q) return true;
-        return norm(`${c.nome} ${c.telefone} ${c.email} ${c.cidade} ${c.cpfCnpj} ${c.classificacao}`).includes(q);
+        return norm(`${c.nome} ${c.telefone} ${c.email} ${c.cidade} ${c.estado} ${customerCityLabel(c)} ${c.cpfCnpj} ${c.classificacao} ${customerStatus(c)}`).includes(q);
       });
-      ctx.root.querySelector('#cliCount').textContent = `${list.length} de ${all.length} cliente(s)`;
-      const totalComprado = sumBy(all, (c) => (c.historicoCompras?.total || c.histricoCompras?.total || 0));
-      const bloqueados = all.filter((c) => c.bloqueado).length;
+      ctx.root.querySelector('#cliCount').textContent = `${list.length} de ${scope.length} cliente(s)`;
+      const banner = ctx.root.querySelector('#cliPendingBanner');
+      if (banner) banner.innerHTML = pending.length
+        ? hintHtml('pending_actions', `${pending.length} cliente(s) novo(s) com situação <strong>Pendente</strong> aguardando consulta e aprovação. <a href="#/fin-novos-cadastros"><strong>Abrir novos cadastros</strong></a>`)
+        : '';
+      const totalComprado = sumBy(activeBase, (c) => (c.historicoCompras?.total || c.histricoCompras?.total || 0));
+      const bloqueados = activeBase.filter((c) => c.bloqueado).length;
       ctx.root.querySelector('#cliKpis').innerHTML = kpiGrid([
-        { label: 'Clientes cadastrados', value: String(all.length), sub: `${arr('customerClasses').length} classificação(ões) disponível(is)`, icon: 'group', tone: 'dark' },
+        { label: 'Clientes cadastrados', value: String(activeBase.length), sub: pending.length ? `${pending.length} pendente(s) de aprovação` : `${arr('customerClasses').length} classificação(ões) disponível(is)`, icon: 'group', tone: 'dark' },
+        { label: 'Pendentes de aprovação', value: String(pending.length), sub: 'consulte no SPC/Serasa e ative', icon: 'pending_actions', tone: pending.length ? 'amber' : '' },
         { label: 'Total comprado', value: money(totalComprado), sub: 'somatório do histórico de compras', icon: 'payments', tone: 'green' },
-        { label: 'Clientes com compras', value: String(all.filter((c) => ((c.historicoCompras?.quantidade || c.histricoCompras?.quantidade || 0)) > 0).length), sub: 'pelo menos uma venda registrada', icon: 'shopping_bag', tone: 'blue' },
+        { label: 'Clientes com compras', value: String(activeBase.filter((c) => ((c.historicoCompras?.quantidade || c.histricoCompras?.quantidade || 0)) > 0).length), sub: 'pelo menos uma venda registrada', icon: 'shopping_bag', tone: 'blue' },
         { label: 'Bloqueados / em atraso', value: String(bloqueados), sub: 'bloqueio manual de crédito', icon: 'block', tone: bloqueados ? 'red' : '' }
       ]);
       const body = ctx.root.querySelector('#cliBody');
       body.innerHTML = list.map((c) => {
         const compras = c.historicoCompras || c.histricoCompras || { quantidade: 0, total: 0 };
+        const key = customerKey(c);
+        const cc = c.consultaCredito;
+        const ccInfo = cc && cc.consultadoEm
+          ? `<span class="sub">Consulta: ${cc.status === 'ok' ? '<strong style="color:var(--green)">OK</strong>' : '<strong style="color:var(--red)">restrição</strong>'} • ${esc(dtBR(cc.consultadoEm))}</span>`
+          : '';
+        const canActivate = customerStatus(c) === 'Pendente' && cc?.status === 'ok';
+        const creditOn = c.creditoLiberacao?.elegivel === true;
+        const creditTitle = creditOn
+          ? 'Crédito disponível — ver quando e quanto será liberado'
+          : 'Crédito não liberado — ver motivo e previsão';
         return `<tr>
           <td><strong>${esc(c.nome)}</strong>${c.email ? `<span class="sub">${esc(c.email)}</span>` : ''}</td>
-          <td>${esc(c.telefone || '—')}${c.cpfCnpj ? `<span class="sub">${esc(c.cpfCnpj)}</span>` : ''}</td>
-          <td>${esc(c.cidade || '—')}</td>
+          <td>${esc(c.telefone || '—')}${c.cpfCnpj ? `<span class="sub">${esc(formatCustomerDocument(c.cpfCnpj))}</span>` : ''}</td>
+          <td>${esc(customerCityLabel(c) || '—')}</td>
           <td>${c.classificacao ? `<span class="badge orange">${esc(c.classificacao)}</span>` : '—'}</td>
           <td class="num">${num(c.limiteCredito) > 0 ? esc(money(c.limiteCredito)) : '—'}</td>
           <td class="num">${esc(fmtNum(compras.quantidade || 0))}</td>
           <td class="num strong">${esc(money(compras.total || 0))}</td>
-          <td>${c.bloqueado ? '<span class="badge red">Bloqueado</span>' : '<span class="badge green">Liberado</span>'}</td>
+          <td>${customerStatusBadge(c)}${c.bloqueado ? ' <span class="badge red">Bloqueado</span>' : ''}${ccInfo}</td>
           <td class="actions">
-            <button class="icon-btn" type="button" data-view="${esc(c.email || c.nome)}" title="Ver cadastro e histórico"><span class="mi">visibility</span></button>
-            <button class="icon-btn" type="button" data-toggle-block="${esc(c.email || c.nome)}" title="${c.bloqueado ? 'Desbloquear cliente' : 'Bloquear cliente'}"><span class="mi">${c.bloqueado ? 'lock_open' : 'lock'}</span></button>
-            <button class="icon-btn" type="button" data-edit="${esc(c.email || c.nome)}" title="Editar"><span class="mi">edit</span></button>
+            <button class="icon-btn" type="button" data-view="${esc(key)}" title="Visualizar cadastro e histórico"><span class="mi">visibility</span></button>
+            <button class="icon-btn credit-toggle ${creditOn ? 'credit-on' : 'credit-off'}" type="button" data-credit-money="${esc(key)}" title="${esc(creditTitle)}" aria-disabled="${creditOn ? 'false' : 'true'}"><span class="mi">payments</span></button>
+            ${canActivate ? `<button class="btn sm primary" type="button" data-activate="${esc(key)}" title="Ativar cliente"><span class="mi">how_to_reg</span>Ativar</button>` : ''}
+            <button class="icon-btn" type="button" data-toggle-block="${esc(key)}" title="${c.bloqueado ? 'Desbloquear cliente' : 'Bloquear cliente'}"><span class="mi">${c.bloqueado ? 'lock_open' : 'lock'}</span></button>
+            <button class="icon-btn" type="button" data-edit="${esc(key)}" title="Editar"><span class="mi">edit</span></button>
+            <button class="icon-btn danger" type="button" data-del="${esc(key)}" title="Excluir cliente"><span class="mi">delete</span></button>
           </td>
         </tr>`;
-      }).join('') || `<tr><td colspan="9"><div class="empty"><span class="mi">group</span><strong>${all.length ? 'Nenhum cliente para o filtro.' : 'Nenhum cliente cadastrado.'}</strong><p>${all.length ? 'Tente outro termo de busca ou classificação.' : 'Cadastre o primeiro cliente no botão acima.'}</p></div></td></tr>`;
+      }).join('') || `<tr><td colspan="9"><div class="empty"><span class="mi">group</span><strong>${scope.length ? 'Nenhum cliente para o filtro.' : (pending.length && ui.status === '' ? 'Nenhum cliente ativo ou inativo ainda.' : 'Nenhum cliente cadastrado.')}</strong><p>${scope.length ? 'Tente outro termo de busca ou classificação.' : 'Cadastre o primeiro cliente no botão acima.'}</p></div></td></tr>`;
     }
     paint();
     ctx.root.querySelector('#cliSearch').addEventListener('input', (e) => { ui.q = e.target.value; paint(); });
     ctx.root.querySelector('#cliCls').addEventListener('change', (e) => { ui.cls = e.target.value; paint(); });
+    ctx.root.querySelector('#cliStatus').addEventListener('change', (e) => { ui.status = e.target.value; paint(); });
     actionsEl.querySelector('[data-new-cust]').addEventListener('click', () => { state.customerForm = { ...customerFormDefaults(), _editing: false }; location.hash = '#/cliente-cadastro'; });
     ctx.root.querySelector('#cliBody').addEventListener('click', async (e) => {
-      const view = e.target.closest('[data-view]'); const edit = e.target.closest('[data-edit]'); const tgl = e.target.closest('[data-toggle-block]');
-      const key = (view || edit || tgl)?.getAttribute(view ? 'data-view' : edit ? 'data-edit' : 'data-toggle-block');
+      const view = e.target.closest('[data-view]'); const creditMoney = e.target.closest('[data-credit-money]'); const activate = e.target.closest('[data-activate]'); const edit = e.target.closest('[data-edit]'); const tgl = e.target.closest('[data-toggle-block]'); const del = e.target.closest('[data-del]');
+      const el = view || creditMoney || activate || edit || tgl || del;
+      const key = el?.getAttribute(view ? 'data-view' : creditMoney ? 'data-credit-money' : activate ? 'data-activate' : edit ? 'data-edit' : tgl ? 'data-toggle-block' : 'data-del');
       if (key == null) return;
-      const c = customers.find((x) => String(x.email || x.nome) === key);
+      const c = customers.find((x) => customerKey(x) === key);
       if (!c) return;
       if (view) { openCustomerDetail(c); return; }
-      if (edit) { state.customerForm = { ...customerFormDefaults(), ...c, originalEmail: c.email || '', _editing: true }; location.hash = '#/cliente-cadastro'; return; }
+      if (creditMoney) { openCreditLimitInfo(c); return; }
+      if (activate) { await activateCustomer(c, false, async () => { await renderRoute(); }); return; }
+      if (edit) { state.customerForm = { ...customerFormDefaults(), ...c, originalEmail: c.email || '', originalTelefone: c.telefone || '', originalNome: c.nome || '', _editing: true }; location.hash = '#/cliente-cadastro'; return; }
+      if (del) {
+        const ok = await confirmDialog('Excluir cliente', `Deseja excluir o cliente "${c.nome}"? O histórico de vendas não será apagado.`, 'Excluir');
+        if (!ok) return;
+        try {
+          await api('/api/customers/delete', { method: 'POST', body: JSON.stringify({ key: customerKey(c), email: c.email || '', telefone: c.telefone || '', nome: c.nome || '' }) });
+          invalidateCustomers();
+          state.customersData = null;
+          toast('Cliente excluído.');
+          await renderRoute();
+        } catch (err) { toast(err.message || 'Erro ao excluir cliente.', 'error'); }
+        return;
+      }
       if (tgl) {
         try {
-          await api('/api/customers/upsert', { method: 'POST', body: JSON.stringify({ cliente: { ...c, bloqueado: !c.bloqueado, originalEmail: c.email || '' } }) });
+          await api('/api/customers/upsert', { method: 'POST', body: JSON.stringify({ cliente: { ...c, bloqueado: !c.bloqueado, originalEmail: c.email || '', originalTelefone: c.telefone || '', originalNome: c.nome || '' } }) });
           invalidateCustomers();
           toast(c.bloqueado ? 'Cliente desbloqueado.' : 'Cliente bloqueado.');
           await renderRoute();
         } catch (err) { toast(err.message || 'Erro ao atualizar cliente.', 'error'); }
       }
+    });
+  }
+
+  async function renderNovosCadastros(ctx) {
+    await ensureErp();
+    const customers = await getCustomers(true);
+    const ui = state.ui['fin-novos-cadastros'] || (state.ui['fin-novos-cadastros'] = { q: '', status: 'pendente' });
+    if (!ui.status) ui.status = 'pendente';
+    const actionsEl = ctx.setActions(`
+      <button class="btn ghost" type="button" data-refresh-novos><span class="mi">refresh</span>Atualizar</button>
+      <a class="btn primary" href="#/clientes"><span class="mi">group</span>Clientes</a>
+    `);
+    const fromNew = () => customers
+      .filter((c) => norm(c?.origem || '').startsWith('pdv') || customerStatus(c) === 'Pendente')
+      .sort((a, b) => String(b.criadoEm || '').localeCompare(String(a.criadoEm || '')));
+    const customerKey = (c) => String(c.email || c.telefone || c.nome || '');
+    ctx.root.innerHTML = `${hintHtml('person_add', 'Novos clientes cadastrados pelo PDV (e demais cadastros novos) entram com situação <strong>Pendente</strong>. Faça a consulta rápida no SPC/Serasa; se estiver tudo OK, clique no ícone verde de <strong>Aprovar</strong> para escolher o limite e liberar o cadastro na aba <strong>Clientes</strong>.', 'blue')}
+      <div id="novosKpis"></div>
+      <div class="card"><div class="card-body">
+        <div class="toolbar">
+          <div class="input-search"><span class="mi">search</span><input class="input" id="novosSearch" placeholder="Buscar por nome, telefone, cidade, bairro..." value="${esc(ui.q || '')}" autocomplete="off"></div>
+          <select class="select" id="novosStatus" style="max-width:180px">
+            <option value="pendente"${ui.status === 'pendente' ? ' selected' : ''}>Pendentes</option>
+            <option value="ativo"${ui.status === 'ativo' ? ' selected' : ''}>Ativados</option>
+            <option value="inativo"${ui.status === 'inativo' ? ' selected' : ''}>Inativos</option>
+            <option value="todos"${ui.status === 'todos' ? ' selected' : ''}>Todos</option>
+          </select>
+          <span class="toolbar-count" id="novosCount"></span>
+        </div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Cadastrado em</th><th>Cliente</th><th>Contato</th><th>Endereço</th><th>Cidade / UF</th><th>Situação</th><th></th></tr></thead><tbody id="novosBody"></tbody></table></div>
+      </div></div>`;
+    function paint() {
+      const base = fromNew();
+      const pendentes = base.filter((c) => customerStatus(c) === 'Pendente');
+      const ativados = base.filter((c) => customerStatus(c) === 'Ativo');
+      const scope = ui.status === 'todos'
+        ? base
+        : base.filter((c) => customerStatus(c) === (ui.status === 'ativo' ? 'Ativo' : ui.status === 'inativo' ? 'Inativo' : 'Pendente'));
+      const q = norm(ui.q || '').trim();
+      const list = scope.filter((c) => !q || norm(`${c.codigo || ''} ${c.nome || ''} ${c.apelido || ''} ${c.telefone || ''} ${c.email || ''} ${c.cpfCnpj || ''} ${c.endereco || ''} ${c.numero || ''} ${c.complemento || ''} ${c.bairro || ''} ${c.cidade || ''} ${c.estado || ''} ${c.cep || ''} ${c.referencia || ''} ${customerStatus(c)}`).includes(q));
+      const today = todaySP();
+      const withAddress = base.filter((c) => c.endereco || c.cidade || c.cep || c.bairro).length;
+      ctx.root.querySelector('#novosCount').textContent = `${list.length} de ${scope.length} cadastro(s)`;
+      ctx.root.querySelector('#novosKpis').innerHTML = kpiGrid([
+        { label: 'Pendentes de aprovação', value: String(pendentes.length), sub: `${base.length} cadastro(s) no total`, icon: 'pending_actions', tone: pendentes.length ? 'amber' : '' },
+        { label: 'Ativados', value: String(ativados.length), sub: 'já disponíveis em Clientes', icon: 'how_to_reg', tone: 'green' },
+        { label: 'Hoje', value: String(base.filter((c) => spDay(c.criadoEm) === today).length), sub: 'cadastrados hoje', icon: 'today', tone: 'blue' },
+        { label: 'Com endereço', value: String(withAddress), sub: 'rua, bairro ou CEP informados', icon: 'location_on', tone: 'dark' }
+      ]);
+      const body = ctx.root.querySelector('#novosBody');
+      body.innerHTML = list.map((c) => {
+        const key = customerKey(c);
+        const subCliente = [c.codigo ? `Cód. ${c.codigo}` : '', c.apelido || '', c.tipoCliente || '', norm(c.origem || '').startsWith('pdv') ? 'PDV' : 'ERP'].filter(Boolean).join(' • ');
+        const end = customerAddressLabel(c);
+        const cc = c.consultaCredito;
+        const ccInfo = cc && cc.consultadoEm
+          ? `<span class="sub">Consulta: ${cc.status === 'ok' ? '<strong style="color:var(--green)">OK</strong>' : '<strong style="color:var(--red)">restrição</strong>'} • ${esc(cc.provedor || '')} • ${esc(dtBR(cc.consultadoEm))}</span>`
+          : '<span class="sub">Consulta SPC/Serasa não realizada</span>';
+        const isPendente = customerStatus(c) === 'Pendente';
+        const canApprove = isPendente && cc?.status === 'ok' && !c.bloqueado;
+        const approveTitle = !isPendente
+          ? (customerStatus(c) === 'Ativo' ? 'Cliente já aprovado' : 'Ative o cliente antes de aprovar')
+          : (c.bloqueado
+            ? 'Desbloqueie o cliente para aprovar'
+            : (cc?.status === 'ok' ? 'Aprovar cliente e mover para Clientes' : 'Consulte o cliente com resultado OK para aprovar'));
+        return `<tr>
+          <td class="nowrap">${esc(dtBR(c.criadoEm))}</td>
+          <td><strong>${esc(c.nome || '—')}</strong>${subCliente ? `<span class="sub">${esc(subCliente)}</span>` : ''}</td>
+          <td>${esc(c.telefone || '—')}${c.email ? `<span class="sub">${esc(c.email)}</span>` : ''}${c.cpfCnpj ? `<span class="sub">${esc(formatCustomerDocument(c.cpfCnpj))}</span>` : ''}</td>
+          <td>${esc(end || '—')}${c.referencia ? `<span class="sub">Ref.: ${esc(c.referencia)}</span>` : ''}</td>
+          <td>${esc(customerCityLabel(c) || '—')}</td>
+          <td>${customerStatusBadge(c)}${c.bloqueado ? ' <span class="badge red">Bloqueado</span>' : ''}${ccInfo}</td>
+          <td class="actions">
+            <button class="icon-btn" type="button" data-novos-view="${esc(key)}" title="Visualizar cadastro"><span class="mi">visibility</span></button>
+            <button class="icon-btn" type="button" data-novos-credit="${esc(key)}" title="Consultar cliente no SPC/Serasa"><span class="mi">manage_search</span></button>
+            <button class="icon-btn" type="button" data-novos-edit="${esc(key)}" title="Editar cadastro"><span class="mi">edit</span></button>
+            <button class="icon-btn approve" type="button" data-novos-activate="${esc(key)}" title="${esc(approveTitle)}"><span class="mi">how_to_reg</span></button>
+            <button class="icon-btn ${c.bloqueado ? '' : 'danger'}" type="button" data-novos-block="${esc(key)}" title="${c.bloqueado ? 'Desbloquear cliente' : 'Bloquear cliente'}"><span class="mi">${c.bloqueado ? 'lock_open' : 'lock'}</span></button>
+          </td>
+        </tr>`;
+      }).join('') || `<tr><td colspan="7"><div class="empty"><span class="mi">person_add</span><strong>${scope.length ? 'Nenhum cadastro para o filtro.' : (ui.status === 'pendente' ? 'Nenhum cadastro pendente de aprovação.' : 'Nenhum cadastro novo encontrado.')}</strong><p>${scope.length ? 'Tente outro termo de busca ou situação.' : 'Quando um vendedor cadastrar um cliente no PDV, ele aparecerá aqui como Pendente.'}</p></div></td></tr>`;
+    }
+    paint();
+    ctx.root.querySelector('#novosSearch').addEventListener('input', (e) => { ui.q = e.target.value; paint(); });
+    ctx.root.querySelector('#novosStatus').addEventListener('change', (e) => { ui.status = e.target.value; paint(); });
+    actionsEl.querySelector('[data-refresh-novos]')?.addEventListener('click', async () => {
+      invalidateCustomers();
+      try { await getCustomers(true); toast('Lista atualizada.'); await renderRoute(); } catch (err) { toast(err.message || 'Não foi possível atualizar.', 'error'); }
+    });
+    ctx.root.querySelector('#novosBody').addEventListener('click', async (e) => {
+      const view = e.target.closest('[data-novos-view]');
+      const credit = e.target.closest('[data-novos-credit]');
+      const edit = e.target.closest('[data-novos-edit]');
+      const activate = e.target.closest('[data-novos-activate]');
+      const block = e.target.closest('[data-novos-block]');
+      const el = view || credit || edit || activate || block;
+      if (!el || el.disabled) return;
+      const key = el.getAttribute(view ? 'data-novos-view' : credit ? 'data-novos-credit' : edit ? 'data-novos-edit' : activate ? 'data-novos-activate' : 'data-novos-block');
+      if (key == null) return;
+      const c = (state.customersData || []).find((x) => customerKey(x) === key);
+      if (!c) return;
+      if (view) { openCustomerDetail(c); return; }
+      if (credit) { consultCustomerCredit(c, { onDone: async () => { await renderRoute(); } }); return; }
+      if (activate) {
+        if (customerStatus(c) !== 'Pendente') {
+          toast(customerStatus(c) === 'Ativo' ? 'Cliente já aprovado.' : 'Ative o cliente antes de aprovar.', 'info');
+          return;
+        }
+        openApproveCustomer(c);
+        return;
+      }
+      if (block) {
+        try {
+          await api('/api/customers/upsert', { method: 'POST', body: JSON.stringify({ cliente: { ...c, bloqueado: !c.bloqueado, originalEmail: c.email || '', originalTelefone: c.telefone || '', originalNome: c.nome || '', origem: c.origem || 'pdv' } }) });
+          invalidateCustomers();
+          toast(c.bloqueado ? 'Cliente desbloqueado.' : 'Cliente bloqueado.');
+          await renderRoute();
+        } catch (err) { toast(err.message || 'Erro ao atualizar cliente.', 'error'); }
+        return;
+      }
+      state.customerForm = { ...customerFormDefaults(), ...c, originalEmail: c.email || '', originalTelefone: c.telefone || '', originalNome: c.nome || '', _editing: true };
+      location.hash = '#/cliente-cadastro';
     });
   }
 
@@ -4408,54 +6658,928 @@
   }
 
   // ---------- Produção ----------
-  async function renderProducao(ctx) {
+  function genInputCode(list) {
+    let max = 0;
+    for (const i of list) { const m = /^INS-(\d+)$/i.exec(String(i.code || '')); if (m) max = Math.max(max, Number(m[1])); }
+    return `INS-${String(max + 1).padStart(3, '0')}`;
+  }
+  function openProductionInputForm(rec = null) {
+    state.inputForm = rec
+      ? { id: rec.id, code: rec.code || '', name: rec.name || '', supplier: rec.supplier || '', unit: rec.unit || 'Un', cost: num(rec.cost), stock: num(rec.stock), minStock: num(rec.minStock), note: rec.note || '' }
+      : { id: '', code: '', name: '', supplier: '', unit: 'Un', cost: 0, stock: 0, minStock: 0, note: '' };
+    location.hash = '#/estoque-insumo-cadastro';
+  }
+
+  async function renderInsumoCadastro(ctx) {
     await ensureErp(); await getProducts();
-    const actionsEl = ctx.setActions(`<button class="btn primary" type="button" data-new-prod><span class="mi">add</span>Registrar produção</button>`);
+    const f = state.inputForm && typeof state.inputForm === 'object'
+      ? state.inputForm
+      : { id: '', code: '', name: '', supplier: '', unit: 'Un', cost: 0, stock: 0, minStock: 0, note: '' };
+    const suppliers = arr('suppliers').filter((s) => s.active !== false && s.name).slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'pt-BR'));
+    const rec = f.id ? (arr('productionInputs').find((x) => x.id === f.id) || null) : null;
+    const isNew = !rec;
+    const saveLabel = isNew ? 'Cadastrar insumo' : 'Salvar alterações';
+    const actionsEl = ctx.setActions(`
+      <button class="btn" type="button" id="piBack"><span class="mi">arrow_back</span>Voltar</button>
+      <button class="btn primary" type="button" id="piSave"><span class="mi">save</span>${saveLabel}</button>
+    `);
+    const unitOpts = ['Un', 'Kg', 'g', 'L', 'ml', 'Caixa', 'Pacote', 'Galão']
+      .map((v) => `<option value="${esc(v)}"${v === (f.unit || 'Un') ? ' selected' : ''}>${esc(v)}</option>`).join('');
+    const nextCode = genInputCode(arr('productionInputs'));
+
+    ctx.root.innerHTML = `
+      <div class="cad-page">
+        <form id="piForm" novalidate>
+          <div class="card cad-card">
+            <div class="cad-section-head" style="margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #eef0f3;">
+              <div>
+                <h3 style="font-size:16px;color:#2f3a4a;"><span class="mi" style="font-size:18px;vertical-align:-3px;margin-right:6px;color:var(--orange);">category</span>${isNew ? 'Novo insumo' : 'Editar insumo'}</h3>
+                <p class="muted">Insumos/matérias-primas usados na fabricação dos seus produtos. Eles não aparecem no PDV e são descontados do estoque ao registrar a produção.</p>
+              </div>
+            </div>
+
+            <div class="cad-section-title">Insumo</div>
+            <div class="cad-grid">
+              <label class="field cad-col-2"><span>Código</span><input class="input" id="piCode" type="text" value="${esc(f.code || '')}" placeholder="Automático (${esc(nextCode)})" autocomplete="off"></label>
+              <label class="field cad-col-6"><span>Nome do insumo</span><input class="input" id="piName" type="text" value="${esc(f.name || '')}" placeholder="Ex.: Essência Lavanda, Frasco 1L, Rótulo..." autocomplete="off"></label>
+              <label class="field cad-col-4"><span>Unidade</span><select class="input" id="piUnit">${unitOpts}</select></label>
+              <label class="field cad-col-12"><span>Observação</span><textarea class="input" id="piNote" rows="3" placeholder="Opcional">${esc(f.note || '')}</textarea></label>
+            </div>
+          </div>
+
+          <div class="card cad-card">
+            <div class="cad-section-title">Fornecedor</div>
+            <div class="cad-grid">
+              <label class="field cad-col-8"><span>Nome do fornecedor</span><input class="input" id="piSupplier" type="text" list="piSupplierList" value="${esc(f.supplier || '')}" placeholder="Selecione ou digite o nome do fornecedor" autocomplete="off"></label>
+              <div class="field cad-col-4"><span>Cadastro de fornecedores</span><a class="btn" href="#/fornecedores" style="width:100%;justify-content:center;"><span class="mi">store</span>Fornecedores</a></div>
+            </div>
+            <datalist id="piSupplierList">${suppliers.map((s) => `<option value="${esc(s.name)}"></option>`).join('')}</datalist>
+            <p class="muted" style="margin:12px 0 0;font-size:12px;">${suppliers.length ? `${suppliers.length} fornecedor(es) cadastrado(s). Escolha um na lista ou digite um novo nome.` : 'Nenhum fornecedor cadastrado ainda. Digite o nome ou cadastre em Pessoas → Fornecedor.'}</p>
+          </div>
+
+          <div class="card cad-card">
+            <div class="cad-section-title">Estoque e custo</div>
+            <div class="cad-grid">
+              <label class="field cad-col-4"><span>Custo unitário (R$)</span><input class="input" id="piCost" type="number" step="0.01" min="0" value="${esc(num(f.cost))}" placeholder="0,00"></label>
+              <label class="field cad-col-4"><span>Estoque atual</span><input class="input" id="piStock" type="number" step="0.01" value="${esc(num(f.stock))}" placeholder="0"></label>
+              <label class="field cad-col-4"><span>Estoque mínimo</span><input class="input" id="piMinStock" type="number" step="0.01" min="0" value="${esc(num(f.minStock))}" placeholder="0"></label>
+            </div>
+            <p class="muted" id="piPreview" style="margin:14px 0 0;font-size:12px;"></p>
+          </div>
+
+          <div class="cad-footer">
+            <button class="btn" type="button" id="piCancel">Cancelar</button>
+            <button class="btn primary" type="submit" id="piSaveBottom"><span class="mi">save</span>${saveLabel}</button>
+          </div>
+        </form>
+      </div>`;
+
+    function paintPreview() {
+      const cost = num(ctx.root.querySelector('#piCost')?.value);
+      const stock = num(ctx.root.querySelector('#piStock')?.value);
+      const minStock = num(ctx.root.querySelector('#piMinStock')?.value);
+      const unit = ctx.root.querySelector('#piUnit')?.value || 'Un';
+      const st = stock <= 0 ? 'Sem estoque' : (minStock > 0 && stock <= minStock ? 'Estoque baixo' : 'Disponível');
+      ctx.root.querySelector('#piPreview').textContent = `Valor em estoque: ${money(stock * cost)} • Quantidade: ${fmtNum(stock)} ${unit} • Situação: ${st}`;
+    }
+    paintPreview();
+    ['#piCost', '#piStock', '#piMinStock'].forEach((sel) => ctx.root.querySelector(sel)?.addEventListener('input', paintPreview));
+    ctx.root.querySelector('#piUnit')?.addEventListener('change', paintPreview);
+
+    const goBack = () => { state.inputForm = null; location.hash = '#/estoque-produtos-producao'; };
+    (actionsEl ? actionsEl.querySelector('#piBack') : null)?.addEventListener('click', goBack);
+    ctx.root.querySelector('#piCancel')?.addEventListener('click', goBack);
+
+    async function save(e) {
+      if (e && e.preventDefault) e.preventDefault();
+      const name = String(ctx.root.querySelector('#piName')?.value || '').trim();
+      if (!name) { toast('Informe o nome do insumo.', 'error'); ctx.root.querySelector('#piName')?.focus(); return; }
+      const rawCode = String(ctx.root.querySelector('#piCode')?.value || '').trim();
+      const list = arr('productionInputs');
+      const code = rawCode || (rec && rec.code ? rec.code : genInputCode(list));
+      if (list.some((x) => x !== rec && norm(x.code) === norm(code) && norm(code))) {
+        toast(`Já existe um insumo com o código ${code}.`, 'error');
+        ctx.root.querySelector('#piCode')?.focus();
+        return;
+      }
+      const supplierName = String(ctx.root.querySelector('#piSupplier')?.value || '').trim();
+      const supMatch = supplierName ? arr('suppliers').find((s) => norm(s.name) === norm(supplierName)) : null;
+      const target = rec || { id: uid('ins') };
+      Object.assign(target, {
+        code, name,
+        supplier: supplierName,
+        supplierId: supMatch ? supMatch.id : '',
+        unit: String(ctx.root.querySelector('#piUnit')?.value || 'Un'),
+        cost: round2(num(ctx.root.querySelector('#piCost')?.value)),
+        stock: round2(num(ctx.root.querySelector('#piStock')?.value)),
+        minStock: round2(num(ctx.root.querySelector('#piMinStock')?.value)),
+        note: String(ctx.root.querySelector('#piNote')?.value || '').trim()
+      });
+      if (!rec) list.push(target);
+      try {
+        await saveErp();
+        state.inputForm = null;
+        toast(isNew ? 'Insumo cadastrado.' : 'Insumo atualizado.');
+        location.hash = '#/estoque-produtos-producao';
+      } catch (err) {
+        toast(err.message || 'Erro ao salvar insumo.', 'error');
+      }
+    }
+
+    ctx.root.querySelector('#piForm')?.addEventListener('submit', save);
+    (actionsEl ? actionsEl.querySelector('#piSave') : null)?.addEventListener('click', save);
+  }
+
+  // ---------- Fórmulas (fichas técnicas) ----------
+  function genFormulaCode(list) {
+    let max = 0;
+    for (const f of list) { const m = /^FRM-(\d+)$/i.exec(String(f.code || '')); if (m) max = Math.max(max, Number(m[1])); }
+    return `FRM-${String(max + 1).padStart(3, '0')}`;
+  }
+  function formulaInsumoCost(it) {
+    const cur = arr('productionInputs').find((x) => x.id === it.id);
+    return cur ? num(cur.cost) : num(it.cost);
+  }
+  function formulaCost(f) {
+    return sumBy(Array.isArray(f?.insumos) ? f.insumos : [], (it) => num(it.qty) * formulaInsumoCost(it));
+  }
+  function openFormulaForm(rec = null) {
+    const ui = state.ui['estoqueFormulas'] || (state.ui['estoqueFormulas'] = { q: '', tab: 'list' });
+    ui.tab = 'create';
+    state.formulaForm = rec
+      ? {
+          id: rec.id, code: rec.code || '', name: rec.name || '', productKey: rec.productKey || '',
+          yieldQty: num(rec.yieldQty) || 1,
+          insumos: (Array.isArray(rec.insumos) ? rec.insumos : []).map((x) => ({ id: x.id, code: x.code || '', name: x.name || '', unit: x.unit || 'Un', qty: num(x.qty), cost: num(x.cost) })),
+          note: rec.note || ''
+        }
+      : { id: '', code: '', name: '', productKey: '', yieldQty: 1, insumos: [], note: '' };
+    
+  }
+
+  async function renderRecipeCreationTab(ctx, ui) {
+    await ensureErp(true); await getProducts(true);
+    const f = state.formulaForm && typeof state.formulaForm === 'object'
+      ? state.formulaForm
+      : { id: '', code: '', name: '', productKey: '', yieldQty: 1, insumos: [], note: '' };
+    if (!Array.isArray(f.insumos)) f.insumos = [];
+    const rec = f.id ? (arr('productionFormulas').find((x) => x.id === f.id) || null) : null;
+    const isNew = !rec;
+    const saveLabel = isNew ? 'Cadastrar receita' : 'Salvar alterações';
+    const nextCode = genFormulaCode(arr('productionFormulas'));
+    const prodOpts = ['<option value="">— Nenhum / receita genérica —</option>'].concat(
+      mergedProducts().slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR')).map((p) => {
+        const key = productKey(p);
+        const label = `${p.code ? p.code + ' - ' : ''}${p.name}`;
+        return `<option value="${esc(key)}"${key === (f.productKey || '') ? ' selected' : ''}>${esc(label)}</option>`;
+      })
+    ).join('');
+    const nameOpts = mergedProducts().slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR')).map((p) => {
+      const key = productKey(p);
+      const label = p.code ? `${p.code} - ${p.name}` : (p.name || '');
+      return `<option value="${esc(p.name || '')}" data-code="${esc(p.code || '')}" data-key="${esc(key)}">${esc(label)}</option>`;
+    }).join('');
+    const inputOpts = ['<option value="">Selecione o insumo / matéria-prima</option>'].concat(
+      arr('productionInputs').slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR')).map((i) => {
+        const unit = i.unit || 'Un';
+        return `<option value="${esc(i.id)}">${esc(`${i.code ? i.code + ' - ' : ''}${i.name} (${fmtNum(i.stock)} ${unit})`)}</option>`;
+      })
+    ).join('');
+
+    ctx.setActions(`
+      <button class="btn ghost" type="button" data-tab-switch="list"><span class="mi">science</span>Fórmulas</button>
+      <button class="btn primary" type="button" data-tab-switch="create"><span class="mi">add_circle</span>Criação de Receitas</button>
+    `);
+
+    ctx.root.innerHTML = `
+      ${hintHtml('science', '<strong>Criação de Receitas</strong>: Monte a ficha técnica dos seus produtos industriais ou fabricados, definindo o rendimento do lote e os insumos/matérias-primas consumidos.', 'blue')}
+      <div class="tabs" style="margin-bottom:16px;display:flex;gap:10px;border-bottom:1px solid #eef0f3;padding-bottom:10px;">
+        <button class="btn sm ghost" type="button" data-tab-switch="list"><span class="mi">science</span>Fórmulas Cadastradas</button>
+        <button class="btn sm primary" type="button" data-tab-switch="create"><span class="mi">add_circle</span>Criação de Receitas</button>
+      </div>
+      <form id="fmForm" novalidate>
+        <div class="card cad-card">
+          <div class="cad-section-head" style="margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #eef0f3;">
+            <div>
+              <h3 style="font-size:16px;color:#2f3a4a;"><span class="mi" style="font-size:18px;vertical-align:-3px;margin-right:6px;color:var(--orange);">science</span>${isNew ? 'Nova receita / fórmula' : 'Editar receita / fórmula'}</h3>
+              <p class="muted">Defina o nome da receita, o produto fabricado, o rendimento do lote e os insumos.</p>
+            </div>
+          </div>
+          <div class="cad-grid">
+            <label class="field cad-col-2"><span>Código</span><input class="input" id="fmCode" type="text" value="${esc(f.code || '')}" placeholder="Automático (${esc(nextCode)})" autocomplete="off"></label>
+            <label class="field cad-col-5"><span>Nome da receita</span><select class="input" id="fmName" placeholder="Escolha o produto..."><option value="">— Escolha um produto —</option>${nameOpts}</select></label>
+            <label class="field cad-col-3"><span>Produto fabricado</span><input class="input" id="fmProduct" list="fmProductList" value="${esc(f.productName || '')}" placeholder="Produto fabricado..."><datalist id="fmProductList">${prodOpts}</datalist></label>
+            <label class="field cad-col-2"><span>Rendimento do lote</span><input class="input" id="fmYield" type="number" step="0.01" min="0.01" value="${esc(num(f.yieldQty) || 1)}" placeholder="1"></label>
+            <label class="field cad-col-12"><span>Observação</span><textarea class="input" id="fmNote" rows="2" placeholder="Opcional (modo de preparo, validade...)">${esc(f.note || '')}</textarea></label>
+          </div>
+        </div>
+        <div class="card cad-card">
+          <div class="cad-section-title">Insumos da receita</div>
+          <div class="cad-grid" style="align-items:end;">
+            <label class="field cad-col-5"><span>Insumo / matéria-prima</span><select class="input" id="fmInput">${inputOpts}</select></label>
+            <label class="field cad-col-2"><span>Quantidade</span><input class="input" id="fmQty" type="number" step="0.01" min="0" value="1" placeholder="0"></label>
+            <label class="field cad-col-2"><span>Unidade</span><select class="input" id="fmItemUnit"><option value="un">un</option><option value="lt">lt</option><option value="lts">lts</option><option value="g">g</option><option value="kg">kg</option><option value="ml">ml</option></select></label>
+            <div class="field cad-col-3"><button class="btn primary" type="button" id="fmAddItem" style="width:100%;"><span class="mi">add</span>Adicionar</button></div>
+          </div>
+          <div class="table-wrap" style="margin-top:14px;">
+            <table class="table">
+              <thead><tr><th>#</th><th>Código</th><th>Insumo</th><th class="num">Quantidade</th><th class="num">Unidade</th><th class="num">Custo un.</th><th class="num">Custo total</th><th></th></tr></thead>
+              <tbody id="fmItemsBody"></tbody>
+            </table>
+            <div id="fmItemsEmpty" class="empty" style="padding:28px 16px;"><span class="mi">science</span><strong>Nenhum insumo na receita.</strong><p>Selecione os insumos e quantidades usadas.</p></div>
+          </div>
+          <p class="muted" id="fmSummary" style="margin:14px 0 0;font-size:12px;"></p>
+        </div>
+        <div class="cad-footer" style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+          <button class="btn ghost" type="button" data-tab-switch="list">Cancelar</button>
+          <button class="btn primary" type="submit"><span class="mi">save</span>${saveLabel}</button>
+        </div>
+      </form>
+    `;
+
+    function renderItems() {
+      const body = ctx.root.querySelector('#fmItemsBody');
+      const empty = ctx.root.querySelector('#fmItemsEmpty');
+      if (!body) return;
+      if (!f.insumos.length) {
+        body.innerHTML = '';
+        if (empty) empty.style.display = '';
+      } else {
+        if (empty) empty.style.display = 'none';
+        body.innerHTML = f.insumos.map((it, idx) => {
+          const cost = formulaInsumoCost(it);
+          const unit = it.unit || 'Un';
+          return `<tr>
+            <td>${idx + 1}</td>
+            <td class="nowrap">${esc(it.code || '—')}</td>
+            <td><strong>${esc(it.name || 'Insumo')}</strong></td>
+            <td class="num">${esc(fmtNum(it.qty))}</td>
+            <td class="num">${esc(it.unit || 'unidade')}</td>
+            <td class="num">${esc(money(cost))}</td>
+            <td class="num strong">${esc(money(num(it.qty) * cost))}</td>
+            <td class="actions"><button class="icon-btn danger" type="button" data-rm="${idx}" title="Remover"><span class="mi">delete</span></button></td>
+          </tr>`;
+        }).join('');
+      }
+      const total = formulaCost(f);
+      const yieldQty = num(ctx.root.querySelector('#fmYield')?.value) || 1;
+      const sumEl = ctx.root.querySelector('#fmSummary');
+      if (sumEl) {
+        sumEl.textContent = f.insumos.length
+          ? `Custo do lote: ${money(total)} • Rendimento: ${fmtNum(yieldQty)} unidades. • Custo por unidade produzida: ${money(total / yieldQty)}`
+          : `Adicione os insumos usados neste lote para calcular o custo da receita.`;
+      }
+    }
+    renderItems();
+    ctx.root.querySelector('#fmYield')?.addEventListener('input', renderItems);
+    ctx.root.querySelector('#fmAddItem')?.addEventListener('click', () => {
+      const sel = ctx.root.querySelector('#fmInput');
+      const qtyEl = ctx.root.querySelector('#fmQty');
+      const unitEl = ctx.root.querySelector('#fmItemUnit');
+      const id = sel ? sel.value : '';
+      const qty = num(qtyEl ? qtyEl.value : 0);
+      const unit = unitEl ? unitEl.value : 'unidade';
+      if (!id) { toast('Selecione um insumo.', 'error'); sel?.focus(); return; }
+      if (qty <= 0) { toast('Informe uma quantidade maior que zero.', 'error'); qtyEl?.focus(); return; }
+      const input = arr('productionInputs').find((x) => x.id === id);
+      if (!input) { toast('Insumo não encontrado.', 'error'); return; }
+      const ex = f.insumos.find((it) => it.id === id);
+      if (ex) ex.qty = round2(num(ex.qty) + qty);
+      else f.insumos.push({ id: input.id, code: input.code || '', name: input.name || '', unit: unit, qty: round2(qty), cost: num(input.cost) });
+      renderItems();
+      if (qtyEl) qtyEl.value = '1';
+      if (sel) sel.value = '';
+    });
+    ctx.root.querySelector('#fmItemsBody')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-rm]');
+      if (!btn) return;
+      const idx = Number(btn.getAttribute('data-rm'));
+      if (idx >= 0 && idx < f.insumos.length) { f.insumos.splice(idx, 1); renderItems(); }
+    });
+
+    ctx.root.querySelectorAll('[data-tab-switch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.tab = btn.getAttribute('data-tab-switch');
+        if (ui.tab === 'list') state.formulaForm = null;
+        renderRoute();
+      });
+    });
+
+    ctx.root.querySelector('#fmName')?.addEventListener('change', () => {
+      const nameInput = ctx.root.querySelector('#fmName');
+      const codeInput = ctx.root.querySelector('#fmCode');
+      const selectedOpt = nameInput?.options[nameInput.selectedIndex] || null;
+      if (selectedOpt && selectedOpt.value) {
+        const code = selectedOpt.getAttribute('data-code');
+        const key = selectedOpt.getAttribute('data-key');
+        if (codeInput) codeInput.value = code || '';
+        f.productKey = key || '';
+        f.productCode = code || '';
+      } else {
+        if (codeInput) codeInput.value = '';
+        f.productKey = '';
+        f.productCode = '';
+      }
+    });
+
+    ctx.root.querySelector('#fmForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = String(ctx.root.querySelector('#fmName')?.value || '').trim();
+      if (!name) { toast('Informe o nome da receita.', 'error'); ctx.root.querySelector('#fmName')?.focus(); return; }
+      if (!f.insumos.length) { toast('Adicione pelo menos um insumo à receita.', 'error'); return; }
+      const yieldQty = round2(num(ctx.root.querySelector('#fmYield')?.value));
+      if (yieldQty <= 0) { toast('Informe um rendimento maior que zero.', 'error'); ctx.root.querySelector('#fmYield')?.focus(); return; }
+      const rawCode = String(ctx.root.querySelector('#fmCode')?.value || '').trim();
+      const list = arr('productionFormulas');
+      const code = rawCode || (rec && rec.code ? rec.code : genFormulaCode(list));
+      if (list.some((x) => x !== rec && norm(x.code) === norm(code) && norm(code))) {
+        toast(`Já existe uma fórmula com o código ${code}.`, 'error');
+        ctx.root.querySelector('#fmCode')?.focus();
+        return;
+      }
+      const productTyped = String(ctx.root.querySelector('#fmProduct')?.value || '').trim();
+      let prod = null;
+      if (productTyped) {
+        prod = findMergedProduct(productTyped);
+        if (!prod) {
+          const all = mergedProducts();
+          prod = all.find((p) => norm(p.name || '') === norm(productTyped) || String(p.code || '') === productTyped) || null;
+        }
+      }
+      const target = rec || { id: uid('frm') };
+      Object.assign(target, {
+        code, name,
+        productKey: prod ? productKey(prod) : '',
+        productCode: prod ? (prod.code || '') : '',
+        productName: prod ? (prod.name || '') : productTyped,
+        yieldQty,
+        insumos: f.insumos.map((it) => ({ ...it, cost: formulaInsumoCost(it) })),
+        note: String(ctx.root.querySelector('#fmNote')?.value || '').trim()
+      });
+      if (!rec) list.push(target);
+      try {
+        await saveErp();
+        state.formulaForm = null;
+        ui.tab = 'list';
+        toast(isNew ? 'Receita cadastrada com sucesso.' : 'Receita atualizada com sucesso.');
+        await renderRoute();
+      } catch (err) {
+        toast(err.message || 'Erro ao salvar receita.', 'error');
+      }
+    });
+  }
+
+  async function renderRecipeCreationTab(ctx, ui) {
+    await ensureErp(true); await getProducts(true);
+    const f = state.formulaForm && typeof state.formulaForm === 'object'
+      ? state.formulaForm
+      : { id: '', code: '', name: '', productKey: '', yieldQty: 1, insumos: [], note: '' };
+    if (!Array.isArray(f.insumos)) f.insumos = [];
+    const rec = f.id ? (arr('productionFormulas').find((x) => x.id === f.id) || null) : null;
+    const isNew = !rec;
+    const saveLabel = isNew ? 'Cadastrar receita' : 'Salvar alterações';
+    ctx.setActions(`
+      <button class="btn ghost" type="button" data-tab-switch="list"><span class="mi">science</span>Fórmulas Cadastradas</button>
+      <button class="btn primary" type="button" id="fmSaveTop"><span class="mi">save</span>${saveLabel}</button>
+    `);
+    const nextCode = genFormulaCode(arr('productionFormulas'));
+    const prodOpts = ['<option value="">— Nenhum / receita genérica —</option>'].concat(
+      mergedProducts().slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR')).map((p) => {
+        const key = productKey(p);
+        const label = `${p.code ? p.code + ' - ' : ''}${p.name}`;
+        return `<option value="${esc(key)}"${key === (f.productKey || '') ? ' selected' : ''}>${esc(label)}</option>`;
+      })
+    ).join('');
+    const nameOpts = mergedProducts().slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR')).map((p) => {
+      const key = productKey(p);
+      const label = p.code ? `${p.code} - ${p.name}` : (p.name || '');
+      return `<option value="${esc(p.name || '')}" data-code="${esc(p.code || '')}" data-key="${esc(key)}">${esc(label)}</option>`;
+    }).join('');
+    const inputOpts = ['<option value="">Selecione o insumo / matéria-prima</option>'].concat(
+      arr('productionInputs').slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR')).map((i) => {
+        const unit = i.unit || 'Un';
+        return `<option value="${esc(i.id)}">${esc(`${i.code ? i.code + ' - ' : ''}${i.name} (${fmtNum(i.stock)} ${unit})`)}</option>`;
+      })
+    ).join('');
+
+    ctx.root.innerHTML = `
+      ${hintHtml('science', '<strong>Criação de Receitas</strong>: Monte a ficha técnica dos seus produtos, definindo o rendimento do lote, o produto fabricado e os insumos consumidos.', 'blue')}
+      <div class="tabs" style="margin-bottom:16px;display:flex;gap:10px;border-bottom:1px solid #eef0f3;padding-bottom:10px;">
+        <button class="btn sm ghost" type="button" data-tab-switch="list"><span class="mi">science</span>Fórmulas Cadastradas</button>
+        <button class="btn sm primary" type="button" data-tab-switch="create"><span class="mi">add_circle</span>Criação de Receitas</button>
+      </div>
+      <form id="fmForm" novalidate>
+        <div class="card cad-card">
+          <div class="cad-section-head" style="margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #eef0f3;">
+            <div>
+              <h3 style="font-size:16px;color:#2f3a4a;"><span class="mi" style="font-size:18px;vertical-align:-3px;margin-right:6px;color:var(--orange);">science</span>${isNew ? 'Nova receita' : 'Editar receita'}</h3>
+              <p class="muted">Defina o nome da receita, o produto fabricado, o rendimento do lote e os insumos.</p>
+            </div>
+          </div>
+          <div class="cad-grid">
+            <label class="field cad-col-2"><span>Código</span><input class="input" id="fmCode" type="text" value="${esc(f.code || '')}" placeholder="Automático (${esc(nextCode)})" autocomplete="off"></label>
+            <label class="field cad-col-5"><span>Nome da receita</span><select class="input" id="fmName" placeholder="Escolha o produto..."><option value="">— Escolha um produto —</option>${nameOpts}</select></label>
+            <label class="field cad-col-3"><span>Produto fabricado</span><input class="input" id="fmProduct" list="fmProductList" value="${esc(f.productName || '')}" placeholder="Produto fabricado..."><datalist id="fmProductList">${prodOpts}</datalist></label>
+            <label class="field cad-col-2"><span>Rendimento do lote</span><input class="input" id="fmYield" type="number" step="0.01" min="0.01" value="${esc(num(f.yieldQty) || 1)}" placeholder="1"></label>
+            <label class="field cad-col-12"><span>Observação</span><textarea class="input" id="fmNote" rows="2" placeholder="Opcional (modo de preparo, validade...)">${esc(f.note || '')}</textarea></label>
+          </div>
+        </div>
+        <div class="card cad-card" style="margin-top:14px;">
+          <div class="cad-section-title">Insumos da receita</div>
+          <div class="cad-grid" style="align-items:end;">
+            <label class="field cad-col-5"><span>Insumo / matéria-prima</span><select class="input" id="fmInput">${inputOpts}</select></label>
+            <label class="field cad-col-2"><span>Quantidade</span><input class="input" id="fmQty" type="number" step="0.01" min="0" value="1" placeholder="0"></label>
+            <label class="field cad-col-2"><span>Unidade</span><select class="input" id="fmItemUnit"><option value="un">un</option><option value="lt">lt</option><option value="lts">lts</option><option value="g">g</option><option value="kg">kg</option><option value="ml">ml</option></select></label>
+            <div class="field cad-col-3"><button class="btn primary" type="button" id="fmAddItem" style="width:100%;"><span class="mi">add</span>Adicionar</button></div>
+          </div>
+          <div class="table-wrap" style="margin-top:14px;">
+            <table class="table">
+              <thead><tr><th>#</th><th>Código</th><th>Insumo</th><th class="num">Quantidade</th><th class="num">Unidade</th><th class="num">Custo un.</th><th class="num">Custo total</th><th></th></tr></thead>
+              <tbody id="fmItemsBody"></tbody>
+            </table>
+            <div id="fmItemsEmpty" class="empty" style="padding:28px 16px;"><span class="mi">science</span><strong>Nenhum insumo na receita.</strong><p>Selecione os insumos e quantidades usadas.</p></div>
+          </div>
+          <p class="muted" id="fmSummary" style="margin:14px 0 0;font-size:12px;"></p>
+        </div>
+        <div class="cad-footer" style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+          <button class="btn ghost" type="button" data-tab-switch="list">Cancelar</button>
+          <button class="btn primary" type="submit"><span class="mi">save</span>${saveLabel}</button>
+        </div>
+      </form>
+    `;
+
+    function renderItems() {
+      const body = ctx.root.querySelector('#fmItemsBody');
+      const empty = ctx.root.querySelector('#fmItemsEmpty');
+      if (!body) return;
+      if (!f.insumos.length) {
+        body.innerHTML = '';
+        if (empty) empty.style.display = '';
+      } else {
+        if (empty) empty.style.display = 'none';
+        body.innerHTML = f.insumos.map((it, idx) => {
+          const cost = formulaInsumoCost(it);
+          const unit = it.unit || 'Un';
+          return `<tr>
+            <td>${idx + 1}</td>
+            <td class="nowrap">${esc(it.code || '—')}</td>
+            <td><strong>${esc(it.name || 'Insumo')}</strong></td>
+            <td class="num">${esc(fmtNum(it.qty))}</td>
+            <td class="num">${esc(it.unit || 'unidade')}</td>
+            <td class="num">${esc(money(cost))}</td>
+            <td class="num strong">${esc(money(num(it.qty) * cost))}</td>
+            <td class="actions"><button class="icon-btn danger" type="button" data-rm="${idx}" title="Remover"><span class="mi">delete</span></button></td>
+          </tr>`;
+        }).join('');
+      }
+      const total = formulaCost(f);
+      const yieldQty = num(ctx.root.querySelector('#fmYield')?.value) || 1;
+      const sumEl = ctx.root.querySelector('#fmSummary');
+      if (sumEl) {
+        sumEl.textContent = f.insumos.length
+          ? `Custo do lote: ${money(total)} • Rendimento: ${fmtNum(yieldQty)} unidades. • Custo por unidade produzida: ${money(total / yieldQty)}`
+          : `Adicione os insumos usados neste lote para calcular o custo da receita.`;
+      }
+    }
+    renderItems();
+    ctx.root.querySelector('#fmYield')?.addEventListener('input', renderItems);
+    ctx.root.querySelector('#fmAddItem')?.addEventListener('click', () => {
+      const sel = ctx.root.querySelector('#fmInput');
+      const qtyEl = ctx.root.querySelector('#fmQty');
+      const unitEl = ctx.root.querySelector('#fmItemUnit');
+      const id = sel ? sel.value : '';
+      const qty = num(qtyEl ? qtyEl.value : 0);
+      const unit = unitEl ? unitEl.value : 'unidade';
+      if (!id) { toast('Selecione um insumo.', 'error'); sel?.focus(); return; }
+      if (qty <= 0) { toast('Informe uma quantidade maior que zero.', 'error'); qtyEl?.focus(); return; }
+      const input = arr('productionInputs').find((x) => x.id === id);
+      if (!input) { toast('Insumo não encontrado.', 'error'); return; }
+      const ex = f.insumos.find((it) => it.id === id);
+      if (ex) ex.qty = round2(num(ex.qty) + qty);
+      else f.insumos.push({ id: input.id, code: input.code || '', name: input.name || '', unit: unit, qty: round2(qty), cost: num(input.cost) });
+      renderItems();
+      if (qtyEl) qtyEl.value = '1';
+      if (sel) sel.value = '';
+    });
+    ctx.root.querySelector('#fmItemsBody')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-rm]');
+      if (!btn) return;
+      const idx = Number(btn.getAttribute('data-rm'));
+      if (idx >= 0 && idx < f.insumos.length) { f.insumos.splice(idx, 1); renderItems(); }
+    });
+
+    ctx.root.querySelectorAll('[data-tab-switch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.tab = btn.getAttribute('data-tab-switch');
+        if (ui.tab === 'list') state.formulaForm = null;
+        renderRoute();
+      });
+    });
+
+    ctx.root.querySelector('#fmName')?.addEventListener('change', () => {
+      const nameInput = ctx.root.querySelector('#fmName');
+      const codeInput = ctx.root.querySelector('#fmCode');
+      const selectedOpt = nameInput?.options[nameInput.selectedIndex] || null;
+      if (selectedOpt && selectedOpt.value) {
+        const code = selectedOpt.getAttribute('data-code');
+        const key = selectedOpt.getAttribute('data-key');
+        if (codeInput) codeInput.value = code || '';
+        f.productKey = key || '';
+        f.productCode = code || '';
+      } else {
+        if (codeInput) codeInput.value = '';
+        f.productKey = '';
+        f.productCode = '';
+      }
+    });
+
+    async function save(e) {
+      if (e && e.preventDefault) e.preventDefault();
+      const name = String(ctx.root.querySelector('#fmName')?.value || '').trim();
+      if (!name) { toast('Informe o nome da receita.', 'error'); ctx.root.querySelector('#fmName')?.focus(); return; }
+      if (!f.insumos.length) { toast('Adicione pelo menos um insumo à receita.', 'error'); return; }
+      const yieldQty = round2(num(ctx.root.querySelector('#fmYield')?.value));
+      if (yieldQty <= 0) { toast('Informe um rendimento maior que zero.', 'error'); ctx.root.querySelector('#fmYield')?.focus(); return; }
+      const rawCode = String(ctx.root.querySelector('#fmCode')?.value || '').trim();
+      const list = arr('productionFormulas');
+      const code = rawCode || (rec && rec.code ? rec.code : genFormulaCode(list));
+      if (list.some((x) => x !== rec && norm(x.code) === norm(code) && norm(code))) {
+        toast(`Já existe uma fórmula com o código ${code}.`, 'error');
+        ctx.root.querySelector('#fmCode')?.focus();
+        return;
+      }
+      const productTyped = String(ctx.root.querySelector('#fmProduct')?.value || '').trim();
+      let prod = null;
+      if (productTyped) {
+        prod = findMergedProduct(productTyped);
+        if (!prod) {
+          const all = mergedProducts();
+          prod = all.find((p) => norm(p.name || '') === norm(productTyped) || String(p.code || '') === productTyped) || null;
+        }
+      }
+      const target = rec || { id: uid('frm') };
+      Object.assign(target, {
+        code, name,
+        productKey: prod ? productKey(prod) : '',
+        productCode: prod ? (prod.code || '') : '',
+        productName: prod ? (prod.name || '') : productTyped,
+        yieldQty,
+        insumos: f.insumos.map((it) => ({ ...it, cost: formulaInsumoCost(it) })),
+        note: String(ctx.root.querySelector('#fmNote')?.value || '').trim()
+      });
+      if (!rec) list.push(target);
+      try {
+        await saveErp();
+        state.formulaForm = null;
+        ui.tab = 'list';
+        toast(isNew ? 'Receita cadastrada.' : 'Receita atualizada.');
+        renderRoute();
+      } catch (err) {
+        toast(err.message || 'Erro ao salvar receita.', 'error');
+      }
+    }
+
+    ctx.root.querySelector('#fmForm')?.addEventListener('submit', save);
+    ctx.root.querySelector('#fmSaveTop')?.addEventListener('click', save);
+  }
+
+  
+  async function renderFormulas(ctx) {
+    await ensureErp(true); await getProducts(true);
+    const ui = state.ui['estoqueFormulas'] || (state.ui['estoqueFormulas'] = { q: '', tab: 'list' });
+    if (ui.tab === 'create') {
+      await renderRecipeCreationTab(ctx, ui);
+      return;
+    }
+    ctx.setActions(``);
+    ctx.root.innerHTML = `${hintHtml('science', 'As <strong>fórmulas e receitas (fichas técnicas)</strong> definem os insumos e quantidades usados na fabricação de cada produto. Ao registrar a produção, a receita preenche automaticamente os insumos consumidos.', 'blue')}
+      <div id="fmKpis"></div>
+      <div class="card"><div class="card-head"><h3><span class="mi">science</span>Fórmulas e Receitas</h3><span class="toolbar-count" id="fmCount"></span></div><div class="card-body">
+        <div class="toolbar">
+          <div class="input-search"><span class="mi">search</span><input class="input" id="fmSearch" placeholder="Buscar por código, receita ou produto..." value="${esc(ui.q || '')}" autocomplete="off"></div>
+          <a class="btn sm ghost" href="#/estoque-produtos-producao"><span class="mi">category</span>Insumos / matérias-primas</a>
+          <button class="btn sm primary" type="button" data-tab-switch="create"><span class="mi">add_circle</span>Nova fórmula</button>
+        </div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Código</th><th>Receita / Fórmula</th><th>Produto</th><th class="num">Rendimento</th><th class="num">Insumos</th><th class="num">Custo do lote</th><th class="num">Custo/un.</th><th></th></tr></thead><tbody id="fmBody"></tbody></table></div>
+      </div></div>`;
+    function paint() {
+      const all = arr('productionFormulas');
+      const q = norm(ui.q || '').trim();
+      const list = all.filter((x) => {
+        if (!q) return true;
+        return norm(`${x.code || ''} ${x.name || ''} ${x.productName || ''} ${x.productCode || ''} ${(x.insumos || []).map((i) => i.name).join(' ')}`).includes(q);
+      }).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR'));
+      const costs = all.map((x) => formulaCost(x));
+      const linked = all.filter((x) => x.productKey).length;
+      ctx.root.querySelector('#fmKpis').innerHTML = kpiGrid([
+        { label: 'Fórmulas e receitas', value: String(all.length), sub: `${linked} vinculada(s) a produtos`, icon: 'science', tone: 'dark' },
+        { label: 'Insumos nas receitas', value: String(sumBy(all, (x) => (x.insumos || []).length)), sub: 'itens somados entre as receitas', icon: 'category', tone: 'blue' },
+        { label: 'Custo médio do lote', value: money(costs.length ? sumBy(costs, (c) => c) / costs.length : 0), sub: 'média das receitas cadastradas', icon: 'payments', tone: 'amber' }
+      ]);
+      ctx.root.querySelector('#fmCount').textContent = `${list.length} de ${all.length} receita(s)`;
+      ctx.root.querySelector('#fmBody').innerHTML = list.map((x) => {
+        const yieldQty = num(x.yieldQty) || 1;
+        const cost = formulaCost(x);
+        const unitCost = cost / yieldQty;
+        const ins = Array.isArray(x.insumos) ? x.insumos : [];
+        return `<tr>
+          <td class="nowrap"><strong>${esc(x.code || '—')}</strong></td>
+          <td><strong>${esc(x.name || 'Receita')}</strong>${x.note ? `<span class="sub">${esc(x.note)}</span>` : ''}${ins.length ? `<span class="sub">${esc(ins.map((i) => `${i.name} ${fmtNum(i.qty)}${i.unit || ''}`).join(' + '))}</span>` : ''}</td>
+          <td>${x.productName ? `<strong>${esc(x.productName)}</strong>${x.productCode ? `<span class="sub">${esc(x.productCode)}</span>` : ''}` : '<span class="muted">Genérica</span>'}</td>
+          <td class="num">${esc(fmtNum(yieldQty))}</td>
+          <td class="num">${ins.length}</td>
+          <td class="num">${esc(money(cost))}</td>
+          <td class="num strong">${esc(money(unitCost))}</td>
+          <td class="actions">
+            ${x.productKey ? `<button class="icon-btn" type="button" data-produce-formula="${esc(x.id)}" title="Visualizar receita"><span class="mi">visibility</span></button>` : ''}
+            <button class="icon-btn" type="button" data-edit-formula="${esc(x.id)}" title="Editar receita"><span class="mi">edit</span></button>
+            <button class="icon-btn danger" type="button" data-del-formula="${esc(x.id)}" title="Excluir receita"><span class="mi">delete</span></button>
+          </td>
+        </tr>`;
+      }).join('') || `<tr><td colspan="8"><div class="empty"><span class="mi">science</span><strong>${all.length ? 'Nenhuma receita para a busca.' : 'Nenhuma receita cadastrada.'}</strong><p>${all.length ? 'Tente outro termo.' : 'Clique em “Criação de Receitas” na aba superior para montar a ficha técnica e criar suas receitas.'}</p></div></td></tr>`;
+    }
+    paint();
+    ctx.root.querySelector('#fmSearch').addEventListener('input', (e) => { ui.q = e.target.value; paint(); });
+    ctx.root.querySelectorAll('[data-tab-switch]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.tab = btn.getAttribute('data-tab-switch');
+        if (ui.tab === 'create') state.formulaForm = null;
+        renderRoute();
+      });
+    });
+    ctx.root.querySelector('#fmBody').addEventListener('click', async (e) => {
+      const editBtn = e.target.closest('[data-edit-formula]');
+      if (editBtn) {
+        const rec = arr('productionFormulas').find((x) => x.id === editBtn.getAttribute('data-edit-formula'));
+        if (rec) {
+          state.formulaForm = rec;
+          ui.tab = 'create';
+          renderRoute();
+        }
+        return;
+      }
+      const produceBtn = e.target.closest('[data-produce-formula]');
+      if (produceBtn) {
+        const rec = arr('productionFormulas').find((x) => x.id === produceBtn.getAttribute('data-produce-formula'));
+        if (rec) {
+          const ins = Array.isArray(rec.insumos) ? rec.insumos : [];
+          const totalCost = sumBy(ins, (i) => num(i.qty) * num(i.cost));
+          const insHtml = ins.length
+            ? `<table class="table"><thead><tr><th>Insumo</th><th class="num">Qtd.</th><th class="num">Unit.</th><th class="num">Custo un.</th><th class="num">Subtotal</th></tr></thead><tbody>${ins.map((i) => `<tr><td><strong>${esc(i.name || i.code)}</strong></td><td class="num">${fmtNum(num(i.qty))}</td><td class="num">${esc(i.unit || 'Un')}</td><td class="num">${money(num(i.cost))}</td><td class="num">${money(num(i.qty) * num(i.cost))}</td></tr>`).join('')}</tbody></table>`
+            : `<div class="empty"><span class="mi">category</span><p>Nenhum insumo cadastrado nesta receita.</p></div>`;
+          openModal({
+            title: `${esc(rec.name || 'Receita')}${rec.code ? ` (${esc(rec.code)})` : ''}`,
+            subtitle: rec.productName ? `Produto: ${esc(rec.productName)}${rec.productCode ? ` [${esc(rec.productCode)}]` : ''}` : 'Genérica',
+            body: `${insHtml}<div style="margin-top:8px;padding-top:8px;border-top:1px solid #eef0f3"><strong>Rendimento do lote:</strong> ${fmtNum(num(rec.yieldQty) || 1)} ${esc(rec.yieldUnit || 'unidades')}<br><strong>Custo total do lote:</strong> ${money(totalCost)}<br><strong>Custo por unidade:</strong> ${money(totalCost / (num(rec.yieldQty) || 1))}</div>`
+          });
+        }
+        return;
+      }
+      const delBtn = e.target.closest('[data-del-formula]');
+      if (!delBtn) return;
+      const list = arr('productionFormulas');
+      const rec = list.find((x) => x.id === delBtn.getAttribute('data-del-formula'));
+      if (!rec) return;
+      const ok = await confirmDialog('Excluir receita', `Excluir a receita "${rec.name}"? As produções já registradas não são alteradas.`, 'Excluir');
+      if (!ok) return;
+      try {
+        const idx = list.findIndex((x) => x.id === rec.id);
+        if (idx >= 0) list.splice(idx, 1);
+        await saveErp();
+        toast('Receita excluída.');
+        await renderRoute();
+      } catch (err) { toast(err.message || 'Erro ao excluir receita.', 'error'); }
+    });
+  }
+
+  function openProductionForm(prefill = '') {
+    const inputList = arr('productionInputs').slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR'));
+    const pickerHtml = inputList.length
+      ? `<div class="table-wrap" style="margin-top:4px"><table class="table"><thead><tr><th></th><th>Insumo</th><th class="num">Estoque atual</th><th style="width:150px">Quantidade usada</th></tr></thead><tbody>${inputList.map((i) => {
+          const unit = i.unit || 'Un';
+          return `<tr data-input-row data-id="${esc(i.id)}"><td><input type="checkbox" data-input-check aria-label="Usar ${esc(i.name)}"></td><td><strong>${esc(i.name)}</strong><span class="sub">${esc(i.code || '')}${i.code ? ' • ' : ''}${esc(unit)}${num(i.cost) > 0 ? ` • custo ${esc(money(i.cost))}` : ''}${i.supplier ? ` • fornecedor ${esc(i.supplier)}` : ''}</span></td><td class="num">${esc(fmtNum(i.stock))} ${esc(unit)}</td><td><input class="input" type="number" min="0" step="any" data-input-qty placeholder="0" disabled></td></tr>`;
+        }).join('')}</tbody></table></div><span class="help">Selecione os insumos/matérias-primas usados neste lote. A quantidade usada é descontada do estoque de insumos.</span>`
+      : `<div class="hint" style="margin:0"><span class="mi">inventory</span><div>Nenhum insumo cadastrado. Cadastre matérias-primas na aba <strong>Estoque de produção</strong> para vinculá-las à produção.</div></div>`;
+    let modalEl = null;
+    const formulas = arr('productionFormulas');
+    const formulaOpts = [{ value: '', label: 'Não aplicar fórmula' }].concat(formulas.map((fm) => ({
+      value: fm.id,
+      label: `${fm.code ? fm.code + ' - ' : ''}${fm.name}${fm.productName ? ' (' + fm.productName + ')' : ''}`
+    })));
+    const formulaFields = formulas.length
+      ? [{ k: 'formula', l: 'Fórmula (preenche os insumos usados)', t: 'select', opts: formulaOpts, full: true }]
+      : [];
+    const initialFormula = state.formulaPrefill || '';
+    state.formulaPrefill = '';
+    openForm({
+      title: 'Lançar fórmula', subtitle: 'A quantidade informada será somada ao estoque da fórmula selecionada. A fórmula entra no Estoque de produção e deixa de aparecer no PDV (fica somente no ERP).',
+      fields: [
+        { k: 'date', l: 'Data', t: 'date', req: true },
+        { k: 'product', l: 'Produto produzido', t: 'select', opts: () => productOptions(), req: true },
+        { k: 'qty', l: 'Quantidade produzida', t: 'number', req: true },
+        { k: 'cost', l: 'Custo unitário de produção', t: 'money' },
+        ...formulaFields,
+        { k: 'insumos', l: 'Insumos / matérias-primas utilizados', t: 'html', html: pickerHtml, full: true },
+        { k: 'note', l: 'Observação', t: 'textarea', full: true }
+      ],
+      values: { date: todaySP(), product: prefill || '', qty: 1, cost: 0, formula: initialFormula, note: '' }, submitLabel: 'Lançar produção',
+      onMount(m) {
+        modalEl = m;
+        m.querySelectorAll('[data-input-row]').forEach((row) => {
+          const cb = row.querySelector('[data-input-check]');
+          const qtyEl = row.querySelector('[data-input-qty]');
+          if (!cb || !qtyEl) return;
+          cb.addEventListener('change', () => {
+            qtyEl.disabled = !cb.checked;
+            if (cb.checked) { if (!qtyEl.value) qtyEl.value = '1'; qtyEl.focus(); } else { qtyEl.value = ''; }
+          });
+          qtyEl.addEventListener('input', () => { if (Number(qtyEl.value) > 0) cb.checked = true; });
+        });
+        const formulaSel = m.querySelector('#f_formula');
+        const qtyProdEl = m.querySelector('#f_qty');
+        if (formulaSel) {
+          const clearRows = () => {
+            m.querySelectorAll('[data-input-row]').forEach((row) => {
+              const cb = row.querySelector('[data-input-check]');
+              const qtyEl = row.querySelector('[data-input-qty]');
+              if (cb) cb.checked = false;
+              if (qtyEl) { qtyEl.disabled = true; qtyEl.value = ''; }
+            });
+          };
+          const applyFormula = (id) => {
+            clearRows();
+            if (!id) return;
+            const fm = arr('productionFormulas').find((x) => x.id === id);
+            if (!fm) return;
+            const qtyProd = num(qtyProdEl?.value) || 1;
+            const factor = qtyProd / (num(fm.yieldQty) || 1);
+            const missing = [];
+            for (const it of (fm.insumos || [])) {
+              let row = m.querySelector(`[data-input-row][data-id="${String(it.id).replace(/"/g, '\\"')}"]`);
+              if (!row) {
+                row = Array.from(m.querySelectorAll('[data-input-row]')).find((r) => {
+                  const inp = arr('productionInputs').find((x) => x.id === r.getAttribute('data-id'));
+                  return inp && norm(inp.name) === norm(it.name);
+                });
+              }
+              if (!row) { missing.push(it.name || 'insumo'); continue; }
+              const cb = row.querySelector('[data-input-check]');
+              const qtyEl = row.querySelector('[data-input-qty]');
+              if (cb) cb.checked = true;
+              if (qtyEl) { qtyEl.disabled = false; qtyEl.value = String(round2(num(it.qty) * factor)); }
+            }
+            if (missing.length) toast(`Insumo(s) da fórmula não encontrado(s): ${missing.join(', ')}.`, 'warn');
+          };
+          formulaSel.addEventListener('change', () => applyFormula(formulaSel.value || ''));
+          if (qtyProdEl) qtyProdEl.addEventListener('input', () => { if (formulaSel.value) applyFormula(formulaSel.value); });
+          const prodSel = m.querySelector('#f_product');
+          if (prodSel) {
+            prodSel.addEventListener('change', () => {
+              const match = arr('productionFormulas').find((x) => x.productKey && x.productKey === prodSel.value);
+              if (match) { formulaSel.value = match.id; applyFormula(match.id); }
+              else if (formulaSel.value) { formulaSel.value = ''; clearRows(); }
+            });
+          }
+          if (!formulaSel.value && prodSel) {
+            const match = arr('productionFormulas').find((x) => x.productKey && x.productKey === prodSel.value);
+            if (match) formulaSel.value = match.id;
+          }
+          if (formulaSel.value) applyFormula(formulaSel.value);
+        }
+      },
+      onSubmit: async (out) => {
+        const p = findMergedProduct(out.product);
+        if (!p) throw new Error('Selecione um produto válido.');
+        const qty = round2(num(out.qty));
+        if (qty <= 0) throw new Error('Informe uma quantidade maior que zero.');
+        const used = [];
+        if (modalEl) {
+          for (const row of modalEl.querySelectorAll('[data-input-row]')) {
+            const cb = row.querySelector('[data-input-check]');
+            const qtyEl = row.querySelector('[data-input-qty]');
+            if (!cb || !cb.checked) continue;
+            const want = round2(num(qtyEl?.value));
+            if (want <= 0) throw new Error('Informe a quantidade usada do insumo selecionado.');
+            const rec = arr('productionInputs').find((x) => x.id === row.getAttribute('data-id'));
+            if (!rec) continue;
+            if (num(rec.stock) < want) throw new Error(`Estoque insuficiente de "${rec.name}" (disponível ${fmtNum(rec.stock)} ${rec.unit || 'Un'}).`);
+            used.push({ rec, want });
+          }
+        }
+        applyStockDelta(productKey(p), qty);
+        erpProductFor(p.code || '', p.name || '').productionStock = true;
+        const updatedProduct = findMergedProduct(productKey(p));
+        const newStock = updatedProduct ? updatedProduct.stock : round2(num(p.stock) + qty);
+        for (const { rec, want } of used) rec.stock = round2(num(rec.stock) - want);
+        const usedSummary = used.length ? ` • Insumos: ${used.map(({ rec, want }) => `${rec.name} ${fmtNum(want)}${rec.unit || 'Un'}`).join(', ')}` : '';
+        addStockMove({ date: out.date || todaySP(), type: 'producao', productCode: p.code || '', productName: p.name, qty, fromLocation: 'Produção', note: out.note || 'Produção registrada', user: (arr('users')[0]?.name || '') });
+        arr('productions').push({
+          id: uid('prod'), date: out.date || todaySP(), productCode: p.code || '', productName: p.name, qty, cost: round2(out.cost), note: out.note || '',
+          inputs: used.map(({ rec, want }) => ({ id: rec.id, code: rec.code || '', name: rec.name, unit: rec.unit || 'Un', qty: want, cost: num(rec.cost) }))
+        });
+        await saveErp();
+        toast(`Produção registrada. Estoque de ${p.name}: ${fmtNum(newStock)}. Produto oculto no PDV (somente ERP).${usedSummary}`);
+        await renderRoute();
+      }
+    });
+  }
+
+  async function renderProducao(ctx) {
+    await ensureErp(true); await getProducts(true);
+    const actionsEl = ctx.setActions(`<button class="btn primary" type="button" data-new-product><span class="mi">add</span>nova produção</button>`);
     ctx.root.innerHTML = `${hintHtml('info', 'Registre a produção (fabricação/industrialização) de um produto. A quantidade produzida entra no estoque e gera uma movimentação do tipo <strong>producao</strong>.')}
       <div id="prodKpis"></div>
       <div class="card"><div class="card-body"><div id="prodTable"></div></div></div>`;
     function paint() {
       const list = arr('productions').slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
       ctx.root.querySelector('#prodKpis').innerHTML = kpiGrid([
-        { label: 'Produções registradas', value: String(list.length), sub: 'ordens de produção', icon: 'precision_manufacturing', tone: 'dark' },
+        { label: 'Produções registradas', value: String(list.length), sub: 'ordens de produção', icon: 'science', tone: 'dark' },
         { label: 'Quantidade produzida', value: fmtNum(sumBy(list, (p) => p.qty)), sub: 'soma das quantidades', icon: 'inventory_2', tone: 'green' },
         { label: 'Custo de produção', value: money(sumBy(list, (p) => num(p.qty) * num(p.cost))), sub: 'quantidade × custo unitário', icon: 'payments', tone: 'amber' }
       ]);
-      ctx.root.querySelector('#prodTable').innerHTML = tableHtml([{ l: 'Data' }, { l: 'Produto' }, { l: 'Qtd produzida', cls: 'num' }, { l: 'Custo unit.', cls: 'num' }, { l: 'Custo total', cls: 'num' }, { l: 'Obs.' }], list.map((p) => `<tr><td class="nowrap">${esc(dateBR(p.date))}</td><td><strong>${esc(p.productName || '—')}</strong>${p.productCode ? `<span class="sub">${esc(p.productCode)}</span>` : ''}</td><td class="num">${esc(fmtNum(p.qty))}</td><td class="num">${esc(money(p.cost))}</td><td class="num strong">${esc(money(num(p.qty) * num(p.cost)))}</td><td>${esc(p.note || '—')}</td><td class="actions"><button class="icon-btn danger" type="button" data-del="${esc(p.id)}" title="Excluir registro"><span class="mi">delete</span></button></td></tr>`).join(''), 'Nenhuma produção registrada.', true);
+      ctx.root.querySelector('#prodTable').innerHTML = tableHtml([{ l: 'Data' }, { l: 'Produto' }, { l: 'Qtd produzida', cls: 'num' }, { l: 'Custo unit.', cls: 'num' }, { l: 'Custo total', cls: 'num' }, { l: 'Obs.' }], list.map((p) => `<tr><td class="nowrap">${esc(dateBR(p.date))}</td><td><strong>${esc(p.productName || '—')}</strong>${p.productCode ? `<span class="sub">${esc(p.productCode)}</span>` : ''}${Array.isArray(p.inputs) && p.inputs.length ? `<span class="sub">Insumos: ${esc(p.inputs.map((x) => `${x.name} ${fmtNum(x.qty)}${x.unit || ''}`).join(', '))}</span>` : ''}</td><td class="num">${esc(fmtNum(p.qty))}</td><td class="num">${esc(money(p.cost))}</td><td class="num strong">${esc(money(num(p.qty) * num(p.cost)))}</td><td>${esc(p.note || '—')}</td><td class="actions"><button class="icon-btn danger" type="button" data-del="${esc(p.id)}" title="Excluir registro"><span class="mi">delete</span></button></td></tr>`).join(''), 'Nenhuma produção registrada.', true);
     }
     paint();
-    actionsEl.querySelector('[data-new-prod]').addEventListener('click', () => {
-      openForm({
-        title: 'Registrar produção', subtitle: 'A quantidade informada será somada ao estoque do produto selecionado.',
-        fields: [
-          { k: 'date', l: 'Data', t: 'date', req: true },
-          { k: 'product', l: 'Produto produzido', t: 'select', opts: () => productOptions(), req: true },
-          { k: 'qty', l: 'Quantidade produzida', t: 'number', req: true },
-          { k: 'cost', l: 'Custo unitário de produção', t: 'money' },
-          { k: 'note', l: 'Observação', t: 'textarea', full: true }
-        ],
-        values: { date: todaySP(), product: '', qty: 1, cost: 0, note: '' }, submitLabel: 'Lançar produção',
-        onSubmit: async (out) => {
-          const p = findMergedProduct(out.product);
-          if (!p) throw new Error('Selecione um produto válido.');
-          const qty = round2(num(out.qty));
-          if (qty <= 0) throw new Error('Informe uma quantidade maior que zero.');
-          applyStockDelta(productKey(p), qty);
-          addStockMove({ date: out.date || todaySP(), type: 'producao', productCode: p.code || '', productName: p.name, qty, fromLocation: 'Produção', note: out.note || 'Produção registrada', user: (arr('users')[0]?.name || '') });
-          arr('productions').push({ id: uid('prod'), date: out.date || todaySP(), productCode: p.code || '', productName: p.name, qty, cost: round2(out.cost), note: out.note || '' });
-          await saveErp();
-          toast(`Produção registrada. Estoque de ${p.name}: ${fmtNum(p.stock)}.`);
-          await renderRoute();
-        }
-      });
-    });
+    actionsEl.querySelector('[data-new-product]').addEventListener('click', () => { openNewProductionProduct(); location.hash = '#/estoque-producao'; });
+    const prefill = state.producaoPrefill || '';
+    state.producaoPrefill = '';
+    if (prefill) {
+      const prod = findMergedProduct(prefill);
+      if (prod) openProductionForm(productKey(prod));
+    }
     ctx.root.querySelector('#prodTable').addEventListener('click', async (e) => {
       const btn = e.target.closest('[data-del]'); if (!btn) return;
       const rec = arr('productions').find((x) => x.id === btn.getAttribute('data-del')); if (!rec) return;
-      const ok = await confirmDialog('Excluir produção', `Excluir a produção de ${fmtNum(rec.qty)} un. de "${rec.productName}"? O estoque não é estornado automaticamente — para baixar, lance uma saída ou ajuste.`, 'Excluir'); if (!ok) return;
+      const ok = await confirmDialog('Excluir produção', `Excluir a produção de ${fmtNum(rec.qty)} un. de "${rec.productName}"? O estoque do produto${Array.isArray(rec.inputs) && rec.inputs.length ? ' e dos insumos usados' : ''} não é estornado automaticamente — para baixar, lance uma saída ou ajuste.`, 'Excluir'); if (!ok) return;
       const list = arr('productions'); const i = list.findIndex((x) => x.id === rec.id); if (i >= 0) list.splice(i, 1);
       try { await saveErp(); toast('Produção excluída.'); await renderRoute(); } catch (err) { toast(err.message || 'Erro ao excluir.', 'error'); }
     });
+  }
+
+  // ---------- Estoque de produção ----------
+  async function renderEstoqueProducao(ctx) {
+    await ensureErp(true); await getProducts(true);
+    const ui = state.ui['estoqueProdProducao'] || (state.ui['estoqueProdProducao'] = { qIn: '' });
+    const actionsEl = ctx.setActions(`<button class="btn primary" type="button" data-new-prod><span class="mi">add</span>Lançar fórmula</button>`);
+    ctx.root.innerHTML = `${hintHtml('visibility', 'Cadastre e acompanhe os <strong>insumos / matérias-primas</strong> usados na criação das suas fórmulas. Elas <strong>não aparecem no PDV</strong> e são descontadas do estoque ao selecioná-las em <strong>Lançar fórmula</strong>.', 'blue')}
+      <div class="card"><div class="card-head"><h3><span class="mi">category</span>Insumos / matérias-primas</h3><span class="toolbar-count" id="eiCount"></span></div><div class="card-body">
+        <div class="toolbar">
+          <div class="input-search"><span class="mi">search</span><input class="input" id="eiSearch" placeholder="Buscar insumo por código ou nome..." value="${esc(ui.qIn || '')}" autocomplete="off"></div>
+          <a class="btn sm ghost" href="#/estoque-formulas"><span class="mi">science</span>Fórmulas</a>
+          <button class="btn sm primary" type="button" data-new-input><span class="mi">add</span>Novo insumo</button>
+        </div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Código</th><th>Insumo</th><th>Fornecedor</th><th class="num">Custo unit.</th><th class="num">Estoque</th><th class="num">Mínimo</th><th>Status</th><th></th></tr></thead><tbody id="eiBody"></tbody></table></div>
+      </div></div>`;
+    function paintInputs() {
+      const all = arr('productionInputs').slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR'));
+      const q = norm(ui.qIn || '').trim();
+      const list = !q ? all : all.filter((i) => norm(`${i.code || ''} ${i.name || ''}`).includes(q));
+      const low = all.filter((i) => num(i.stock) <= 0 || (num(i.minStock) > 0 && num(i.stock) <= num(i.minStock))).length;
+      const stockValue = sumBy(all, (i) => num(i.stock) * num(i.cost));
+      ctx.root.querySelector('#eiCount').textContent = `${list.length} de ${all.length} insumo(s) • ${low} em alerta • valor em estoque ${money(stockValue)}`;
+      ctx.root.querySelector('#eiBody').innerHTML = list.map((i) => {
+        const unit = i.unit || 'Un';
+        const st = num(i.stock) <= 0
+          ? '<span class="badge red">Sem estoque</span>'
+          : (num(i.minStock) > 0 && num(i.stock) <= num(i.minStock) ? '<span class="badge amber">Baixo</span>' : '<span class="badge green">Disponível</span>');
+        return `<tr>
+          <td class="nowrap"><strong>${esc(i.code || '—')}</strong></td>
+          <td><strong>${esc(i.name || 'Insumo')}</strong>${i.note ? `<span class="sub">${esc(i.note)}</span>` : ''}</td>
+          <td>${esc(i.supplier || '—')}</td>
+          <td class="num">${num(i.cost) > 0 ? esc(money(i.cost)) : '—'}</td>
+          <td class="num strong">${esc(fmtNum(i.stock))} <span class="sub" style="display:inline;">${esc(unit)}</span></td>
+          <td class="num">${num(i.minStock) > 0 ? esc(fmtNum(i.minStock)) : '—'}</td>
+          <td>${st}</td>
+          <td class="actions"><button class="icon-btn" type="button" data-edit-input="${esc(i.id)}" title="Editar insumo"><span class="mi">edit</span></button><button class="icon-btn danger" type="button" data-del-input="${esc(i.id)}" title="Excluir insumo"><span class="mi">delete</span></button></td>
+        </tr>`;
+      }).join('') || `<tr><td colspan="8"><div class="empty"><span class="mi">category</span><strong>${all.length ? 'Nenhum insumo para a busca.' : 'Nenhum insumo cadastrado.'}</strong><p>${all.length ? 'Tente outro termo.' : 'Cadastre matérias-primas e embalagens em “Novo insumo” para usá-las ao registrar a produção.'}</p></div></td></tr>`;
+    }
+    paintInputs();
+    ctx.root.querySelector('#eiSearch').addEventListener('input', (e) => { ui.qIn = e.target.value; paintInputs(); });
+    ctx.root.querySelector('[data-new-input]').addEventListener('click', () => openProductionInputForm());
+    ctx.root.querySelector('#eiBody').addEventListener('click', async (e) => {
+      const editBtn = e.target.closest('[data-edit-input]');
+      if (editBtn) {
+        const rec = arr('productionInputs').find((x) => x.id === editBtn.getAttribute('data-edit-input'));
+        if (rec) openProductionInputForm(rec);
+        return;
+      }
+      const delBtn = e.target.closest('[data-del-input]');
+      if (!delBtn) return;
+      const list = arr('productionInputs');
+      const rec = list.find((x) => x.id === delBtn.getAttribute('data-del-input'));
+      if (!rec) return;
+      const ok = await confirmDialog('Excluir insumo', `Excluir o insumo "${rec.name}"? As produções já registradas mantêm o histórico de uso.`, 'Excluir');
+      if (!ok) return;
+      try {
+        const idx = list.findIndex((x) => x.id === rec.id);
+        if (idx >= 0) list.splice(idx, 1);
+        await saveErp();
+        toast('Insumo excluído.');
+        await renderRoute();
+      } catch (err) { toast(err.message || 'Erro ao excluir insumo.', 'error'); }
+    });
+    actionsEl.querySelector('[data-new-prod]').addEventListener('click', () => openProductionForm());
   }
 
   // ============================================================
@@ -4577,7 +7701,7 @@
         else if (act === 'whatsapp') {
           btn.disabled = true;
           try {
-            const token = (localStorage.getItem('daggo_pdv_admin_token') || localStorage.getItem('daggo:pdvToken') || localStorage.getItem('daggo_admin_token') || localStorage.getItem('adminToken') || '');
+            const token = (state.token || localStorage.getItem('daggo_pdv_admin_token') || localStorage.getItem('daggo:pdvToken') || localStorage.getItem('daggo_admin_token') || localStorage.getItem('adminToken') || '');
             const resp = await fetch(apiBase() + '/api/finance/receivables/' + encodeURIComponent(r.id) + '/charge-whatsapp', {
               method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-token': token }, body: JSON.stringify({})
             });
@@ -4893,20 +8017,37 @@
             if (!exists) {
               let sale = null;
               if (sid) {
-                try { const sd = await getSales(); sale = (sd.vendas || []).find(s => String(s.id)===sid) || null; } catch {}
+                try {
+                  const sd = await getSales();
+                  sale = (Array.isArray(sd) ? sd : (sd?.vendas || [])).find(s => String(s.id) === sid) || null;
+                } catch {}
               }
               const ps = arr('preSales').find(p => String(p.saleId||'')===sid || String(p.id||'')===sid) || null;
+              const saleCli = (sale && sale.cliente && typeof sale.cliente === 'object') ? sale.cliente : {};
+              const saleCliName = typeof sale?.cliente === 'string' ? sale.cliente : (saleCli.nome || '');
+              let customers = [];
+              try { customers = await getCustomers(); } catch {}
+              const customerName = String(d.customer || saleCliName || ps?.customer || 'Cliente').trim() || 'Cliente';
+              const rawPhone = String(saleCli.telefone || ps?.phone || '').trim();
+              const phoneDigits = rawPhone.replace(/\D/g, '');
+              const found = customers.find((c) => phoneDigits && String(c?.telefone || c?.phone || '').replace(/\D/g, '') === phoneDigits)
+                || customers.find((c) => norm(c?.nome || c?.name || '') === norm(customerName));
+              const address = String(found?.endereco || found?.address || [found?.logradouro, found?.numero, found?.bairro, found?.cidade].filter(Boolean).join(', ') || '').trim();
+              const city = String(found?.cidade || found?.city || '').trim();
+              const items = Array.isArray(sale?.itens) ? sale.itens : (Array.isArray(ps?.items) ? ps.items : []);
               deliveries.unshift({
                 id: `dlv-${Date.now().toString(36)}${Math.random().toString(36).slice(2,8)}`,
                 saleId: sid || '',
-                customerName: d.customer || sale.cliente.nome || ps.customer || 'Cliente',
-                phone: sale.cliente.telefone || ps.phone || '',
-                address: sale.cliente.endereco || sale.cliente.rua || '',
+                customer: customerName,
+                customerName,
+                phone: String(found?.telefone || found?.phone || rawPhone || '').trim(),
+                address,
+                city,
                 status: 'preparando',
                 createdAt: new Date().toISOString(),
                 origin: 'nf-autorizada',
-                total: Number(d.total || sale.total || ps.total || 0),
-                items: (Array.isArray(sale.itens) ? sale.itens : (Array.isArray(ps.items) ? ps.items : [])).map(it => ({ name: it.name || it.nome, qty: it.qty || it.qtd, code: it.code || '' }))
+                total: Number(d.total || sale?.total || ps?.total || 0),
+                items: items.map(it => ({ name: it.name || it.nome, qty: it.qty || it.qtd, code: it.code || '' }))
               });
             }
           } catch {}
@@ -5584,7 +8725,7 @@
           // Resolve venda PDV vinculada (para Pedido/NF-e/Emissão)
           let saleId = p.saleId || '';
           let linkedSale = null;
-          const token = (localStorage.getItem('daggo_pdv_admin_token') || localStorage.getItem('daggo:pdvToken') || localStorage.getItem('daggo_admin_token') || localStorage.getItem('adminToken') || '');
+          const token = (state.token || localStorage.getItem('daggo_pdv_admin_token') || localStorage.getItem('daggo:pdvToken') || localStorage.getItem('daggo_admin_token') || localStorage.getItem('adminToken') || '');
           if (!saleId) {
             try {
               const rs = await fetch(apiBase() + '/api/sales', { headers: { 'x-admin-token': token } });
@@ -5650,6 +8791,10 @@
           helper.toast('Pré-venda faturada: NF-e/pedido gerados (Pedidos, NF-e e Emissão de NF-e).');
           await helper.refresh();
         }
+      }, {
+        icon: 'visibility',
+        title: 'Visualizar compra completa e conferir o pagamento',
+        onClick: async (p) => { await openPreSaleDetail(p); }
       }],
       exportCsv: true, emptyText: 'Nenhuma pré-venda cadastrada.', searchPlaceholder: 'Buscar por cliente, vendedor, observação...'
     },
@@ -6278,6 +9423,16 @@
         { k: 'clientSecret', l: 'Client Secret', ph: 'Informe o Client Secret' },
         { k: 'pixKey', l: 'Chave Pix', ph: 'Chave Pix usada para recebimentos' }
       ]
+    },
+    'config-consulta-credito': {
+      key: 'creditBureauConfig', cardTitle: 'Consulta SPC / Serasa', cardIcon: 'manage_search', savedMsg: 'Configuração da consulta de crédito salva.',
+      intro: 'Configuração da consulta rápida de crédito usada no botão <strong>Consultar cliente</strong>. Sem endpoint configurado, o sistema faz uma análise rápida interna (validação de CPF/CNPJ, bloqueio e contas vencidas), sem consultar os birôs. Para consultar SPC Brasil ou Serasa Experian de verdade, informe o endpoint do provedor/credenciador e o token: o ERP envia um POST JSON com <code>provider</code>, <code>documento</code>, <code>tipoDocumento</code>, <code>nome</code>, <code>dataNascimento</code>, <code>email</code> e <code>telefone</code>, e espera uma resposta JSON com <code>status</code> (regular/restricao), <code>resumo</code> e <code>restricoes</code>.',
+      fields: [
+        { k: 'enabled', l: 'Usar integração SPC/Serasa configurada', t: 'check' },
+        { k: 'provider', l: 'Provedor', t: 'select', opts: [{ value: 'spc', label: 'SPC Brasil' }, { value: 'serasa', label: 'Serasa Experian' }], col: 'cad-col-4' },
+        { k: 'endpoint', l: 'Endpoint da API/credenciador', ph: 'https://...', col: 'cad-col-8' },
+        { k: 'token', l: 'Token / chave de API', t: 'password', ph: 'Informe o token do provedor', col: 'cad-col-6' }
+      ]
     }
   };
 
@@ -6521,7 +9676,7 @@
   }
 
   async function renderConfigChaves(ctx) {
-    const token = (localStorage.getItem('daggo_pdv_admin_token') || localStorage.getItem('daggo:pdvToken') || localStorage.getItem('daggo_admin_token') || localStorage.getItem('adminToken') || '');
+    const token = (state.token || localStorage.getItem('daggo_pdv_admin_token') || localStorage.getItem('daggo:pdvToken') || localStorage.getItem('daggo_admin_token') || localStorage.getItem('adminToken') || '');
     const headers = { 'Content-Type': 'application/json', 'x-admin-token': token };
     ctx.setActions(`<button class="btn primary" type="button" id="btnSaveKeys"><span class="mi">save</span>Salvar chaves</button>`);
     ctx.root.innerHTML = `${hintHtml('vpn_key', 'Cole aqui suas chaves de integra??o. Ao salvar, o sistema grava no <strong>.env</strong> do backend e aplica automaticamente (sem precisar procurar em vários lugares). Campos de senha/chave secreta ficam ocultos por segurança; para trocar, cole uma nova chave e salve.', 'blue')}
@@ -6593,6 +9748,7 @@
 
   const SCREENS = {
     inicio: { sub: 'Visão geral do sistema: vendas, estoque, financeiro e pendências.', render: renderInicio },
+    graficos: { sub: 'Gráficos em 3D de produtos vendidos, valor recebido, cidades e mapa do Brasil. Exclusivo para administradores.', render: renderGraficos },
     clientes: { sub: 'Cadastro completo, classificação de crédito e histórico de compras.', render: renderClientes },
     'cliente-cadastro': { sub: 'Cadastro completo de cliente (padrão Velo).', render: renderClienteCadastro },
     produtos: { sub: 'Catalogo do PDV e cadastro de produtos do ERP.', render: renderProdutos },
@@ -6604,6 +9760,9 @@
     'estoque-trocas': { sub: 'Trocas e devoluções de vendas, com opção de repor o estoque.', render: renderTrocas },
     'estoque-producao': { sub: 'Registro de produção com entrada no estoque.', render: renderProducao },
     'estoque-balanco': { sub: 'Contagem de estoque e ajuste das divergências.', render: renderBalanco },
+    'estoque-produtos-producao': { sub: 'Insumos e matérias-primas usados na criação dos produtos.', render: renderEstoqueProducao },
+    'estoque-insumo-cadastro': { sub: 'Cadastro de insumo / matéria-prima (padrão Velo).', render: renderInsumoCadastro },
+    'estoque-formulas': { sub: 'Fórmulas (fichas técnicas) dos produtos fabricados.', render: renderFormulas },
     'estoque-exportacao': { sub: 'Arquivos para balança e busca de preços.', render: renderExportacao },
     'estoque-etiquetas': { sub: 'Emissão de etiquetas de produtos com pré-visualização.', render: renderEtiquetas },
     'vendas-nfce': { sub: 'Vendas concluídas e registro local de NFC-e.', render: renderNfce },
@@ -6626,6 +9785,7 @@
     'fidelidade-resgates': { sub: 'Saldos de pontos dos clientes e resgate de prêmios/cashback.', render: renderFidelidadeResgates },
     'config-importacao-dados': { sub: 'Importação em massa de clientes e produtos.', render: renderImportacaoDados },
     'fin-contas': { sub: 'Cadastro de contas bancárias e caixinhas (modelo completo).', render: renderFinContas },
+    'fin-novos-cadastros': { sub: 'Novos clientes cadastrados pelo PDV.', render: renderNovosCadastros },
     'config-chaves': { sub: 'Chaves e integra??es (WhatsApp, Asaas, e-mail).', render: renderConfigChaves },
     'config-download-xml': { sub: 'Armazenamento e download de XMLs fiscais.', render: renderXmlDownload },
     relatorios: { sub: 'Relatorios do sistema com filtros, exportação e impressão.', render: (ctx) => renderRelatorio(ctx, {}) },
@@ -6663,7 +9823,7 @@
     },
     {
       id: 'estoque', title: 'Estoque', icon: 'warehouse', children: [
-        { title: 'Movimentaes', items: [{ id: 'estoque-movimentacoes', title: 'Movimentaes de estoque' }, { id: 'estoque-entrada-notas', title: 'Entrada de notas (Importaao de XML e manual)' }, { id: 'estoque-trocas', title: 'Trocas e devoluções' }, { id: 'estoque-mdfe', title: 'MD-e Manifesto Destinatário' }, { id: 'estoque-producao', title: 'Produção' }, { id: 'estoque-balanco', title: 'Balanço de produtos' }] },
+        { title: 'Movimentaes', items: [{ id: 'estoque-movimentacoes', title: 'Movimentaes de estoque' }, { id: 'estoque-entrada-notas', title: 'Entrada de notas (Importaao de XML e manual)' }, { id: 'estoque-trocas', title: 'Trocas e devoluções' }, { id: 'estoque-mdfe', title: 'MD-e Manifesto Destinatário' }, { id: 'estoque-producao', title: 'Produção' }, { id: 'estoque-balanco', title: 'Balanço de produtos' }, { id: 'estoque-produtos-producao', title: 'Insumos / Matérias-primas' }] },
         { title: 'Configurações', items: [{ id: 'estoque-exportacao', title: 'Exportaao de arquivos (Arquivo para balança e busca preço)' }, { id: 'estoque-etiquetas', title: 'Emissao de etiquetas' }, { id: 'estoque-locais', title: 'Locais de estoques' }] }
       ]
     },
@@ -6679,7 +9839,7 @@
       id: 'financeiro', title: 'Financeiro', icon: 'account_balance_wallet', children: [
         { title: 'Financeiro', items: [{ id: 'fin-receber', title: 'Contas a receber' }, { id: 'fin-pagar', title: 'Contas a pagar' }, { id: 'fin-extrato-caixa', title: 'Extrato de caixa' }, { id: 'fin-extrato-categorias', title: 'Extrato de categorias' }, { id: 'fin-conciliacao-cartoes', title: 'Conciliação de cartões' }, { id: 'fin-importacao-contas', title: 'Importacao de contas' }] },
         { title: 'Boletos', items: [{ id: 'fin-boletos', title: 'Impressão de boletos' }, { id: 'fin-remessas', title: 'Remessa de boletos' }, { id: 'fin-conciliacao-boletos', title: 'Conciliação de boletos' }] },
-        { title: 'Auxiliares', items: [{ id: 'fin-contas', title: 'Cadastro de contas Bancárias e Caixinhas' }, { id: 'fin-categorias', title: 'Categorias' }, { id: 'fin-centros-custo', title: 'Centro de custo' }] }
+        { title: 'Auxiliares', items: [{ id: 'fin-contas', title: 'Cadastro de contas Bancárias e Caixinhas' }, { id: 'fin-categorias', title: 'Categorias' }, { id: 'fin-centros-custo', title: 'Centro de custo' }, { id: 'fin-novos-cadastros', title: 'Novos cadastros' }] }
       ]
     },
     {
@@ -6697,7 +9857,7 @@
         { title: 'Gerais', items: [{ id: 'config-gerais', title: 'Configurações gerais' }, { id: 'config-chaves', title: 'Chaves / Integrações' }, { id: 'config-certificado', title: 'Certificado digital' }, { id: 'config-campos', title: 'Campos personalizados' }, { id: 'config-importacao-dados', title: 'Importação de dados (Pessoas e produtos)' }] },
         { title: 'Minha Empresa', items: [{ id: 'config-empresas', title: 'Minhas empresas' }, { id: 'config-faturas', title: 'Faturas' }] },
         { title: 'Contador', items: [{ id: 'config-contador', title: 'Contador' }, { id: 'config-download-xml', title: 'Download de XML' }, { id: 'config-email-xml', title: 'Cadastro de e-mail XML' }] },
-        { title: 'Integrações', items: [{ id: 'config-efi', title: 'EFI' }] }
+        { title: 'Integrações', items: [{ id: 'config-efi', title: 'EFI' }, { id: 'config-consulta-credito', title: 'Consulta SPC/Serasa' }] }
       ]
     },
     {
@@ -6724,7 +9884,8 @@
       id: 'nuvemshop', title: 'Nuvemshop', icon: 'shopping_bag', children: [
         { title: 'Nuvemshop', items: [{ id: 'nuvemshop-config', title: 'Configurações' }, { id: 'nuvemshop-pedidos', title: 'Pedido Nuvemshop' }, { id: 'nuvemshop-estoque', title: 'Estoque NuvemShop' }, { id: 'nuvemshop-categorias', title: 'Categorias' }] }
       ]
-    }
+    },
+    { id: 'graficos', title: 'Gráficos', icon: 'bar_chart', leaf: true, adminOnly: true }
   ];
   const ROUTE_INDEX = new Map();
   for (const root of MENU) {
@@ -6746,6 +9907,13 @@
   SCREENS['estoque-movimentacao-cadastro'] = { sub: 'Cadastro de movimentação de estoque (padrão Velo).', render: renderMovimentacaoCadastro };
   ROUTE_INDEX.set('estoque-movimentacao-cadastro', { leafId: 'estoque-movimentacao-cadastro', title: 'Nova movimentação', sub: 'Estoque / Movimentacoes', crumb: 'Estoque / Movimentacoes / Nova', root: MENU.find(r=>r.id==='estoque') });
 
+  SCREENS['estoque-insumo-cadastro'] = { sub: 'Cadastro de insumo / matéria-prima (padrão Velo).', render: renderInsumoCadastro };
+  ROUTE_INDEX.set('estoque-insumo-cadastro', { leafId: 'estoque-insumo-cadastro', title: 'Novo insumo', sub: 'Estoque / Estoque de produção', crumb: 'Estoque / Estoque de produção / Insumo', root: MENU.find(r=>r.id==='estoque') });
+
+  SCREENS['estoque-formulas'] = { sub: 'Fórmulas (fichas técnicas) dos produtos fabricados.', render: renderFormulas };
+  ROUTE_INDEX.set('estoque-formulas', { leafId: 'estoque-formulas', title: 'Fórmulas', sub: 'Estoque / Estoque de produção', crumb: 'Estoque / Estoque de produção / Fórmulas', root: MENU.find(r=>r.id==='estoque') });
+  
+
   function currentHashId() {
     try { return decodeURIComponent((location.hash || '').replace(/^#\/?/, '').split('?')[0]).trim() || 'inicio'; } catch { return 'inicio'; }
   }
@@ -6761,7 +9929,8 @@
       return (root.children || []).some(sub => (sub.items || []).some(matchLeaf) || (!q ? false : norm(sub.title||'').includes(q)));
     };
 
-    const html = MENU.filter(matchRoot).map((root) => {
+    const visibleMenu = MENU.filter((root) => !root.adminOnly || isAdminUser());
+    const html = visibleMenu.filter(matchRoot).map((root) => {
       if (root.leaf) {
         const on = active?.root?.id === root.id;
         return `<div class="m-root${on ? ' active' : ''}"><button class="m-root-btn" type="button" data-route="${esc(root.id)}"><span class="m-root-ico"><span class="mi">${esc(root.icon)}</span></span><span class="m-root-label">${esc(root.title)}</span></button></div>`;
@@ -6826,6 +9995,8 @@
   }
 
   async function renderRoute() {
+    if (state._graficosTimer) { clearInterval(state._graficosTimer); state._graficosTimer = null; }
+    if (state._graficosFocus) { window.removeEventListener('focus', state._graficosFocus); state._graficosFocus = null; }
     const seq = (state.renderSeq = (state.renderSeq || 0) + 1);
     const id = currentHashId();
     renderMenu(); // marca o item ativo depois; garante menu mesmo em rota inválida
@@ -6847,6 +10018,16 @@
       const c = $('crumb'); if (c) c.textContent = 'Daggo ERP';
       document.title = 'Tela não encontrada | Daggo ERP';
       holder.innerHTML = `<div class="card"><div class="card-body"><div class="empty"><span class="mi">explore_off</span><strong>Módulo "${esc(id)}" não existe.</strong><p>Escolha um item no menu ao lado ou volte para o Início.</p><a class="btn primary" href="#/inicio"><span class="mi">home</span>Ir para o Início</a></div></div></div>`;
+      return;
+    }
+    if (info.root && info.root.adminOnly && !isAdminUser()) {
+      state.routeInfo = null;
+      state.route = id;
+      document.title = 'Acesso restrito | Daggo ERP';
+      const crumb = $('crumb'); if (crumb) crumb.textContent = 'Daggo ERP';
+      const titleEl = $('pageTitle'); if (titleEl) titleEl.textContent = 'Acesso restrito';
+      const subEl = $('pageSub'); if (subEl) subEl.textContent = 'Esta tela é exclusiva para administradores.';
+      holder.innerHTML = `<div class="card"><div class="card-body"><div class="empty"><span class="mi">lock</span><strong>Acesso restrito ao administrador.</strong><p>A aba Gráficos está disponível apenas para usuários com perfil de administrador.</p><a class="btn primary" href="#/inicio"><span class="mi">home</span>Ir para o Início</a></div></div></div>`;
       return;
     }
     state.routeInfo = info;
@@ -6888,7 +10069,8 @@
     openModal({
       title: 'Token do servidor', subtitle: 'Chave administrativa definida no arquivo .env do PC (VIDEOS_ADMIN_TOKEN).', size: 'sm',
       body: `<div class="token-box"><span class="mi">key</span><div><strong>Acesso protegido</strong><small>O token é enviado no cabeçalho x-admin-token em cada requisição e fica salvo somente neste navegador.</small></div></div>
-        <div class="field" style="margin-top:12px"><label for="tokenInput">Token administrativo</label><input class="input" id="tokenInput" type="password" placeholder="Digite o token" value="${esc(state.token)}" autocomplete="off"></div>
+        <div class="field" style="margin-top:12px"><label for="tokenInput">Token administrativo</label><input class="input" id="tokenInput" type="password" placeholder="Digite o token" value="${esc(state.token || readRememberedToken())}" autocomplete="off"></div>
+        <label for="tokenRemember" style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;font-weight:600;color:#4b4541;cursor:pointer;user-select:none"><input type="checkbox" id="tokenRemember" style="width:16px;height:16px;margin:0;accent-color:#e64a0f;flex:none"${readRememberedToken() ? ' checked' : ''}> Memorizar senha</label>
         <div id="tokenError" style="margin-top:10px"></div>`,
       foot: `<button class="btn" type="button" data-cancel-token>Cancelar</button><button class="btn primary" type="button" data-save-token><span class="mi">login</span>Entrar</button>`,
       onMount(m) {
@@ -6905,7 +10087,16 @@
           state.token = val;
           try {
             await api('/api/erp');
-            try { localStorage.setItem(TOKEN_KEY, val); } catch { /* ignore */ }
+            const remember = Boolean(m.querySelector('#tokenRemember')?.checked);
+            try {
+              if (remember) {
+                localStorage.setItem(TOKEN_KEY, val);
+                localStorage.setItem(REMEMBER_TOKEN_KEY, val);
+              } else {
+                localStorage.removeItem(TOKEN_KEY);
+                localStorage.removeItem(REMEMBER_TOKEN_KEY);
+              }
+            } catch { /* ignore */ }
             closeModal();
             invalidateAll();
             toast('Token salvo. Carregando o sistema...');
@@ -6929,13 +10120,30 @@
     await ensureErp();
     const users = () => (arr('users').length ? arr('users') : [{ id:'admin', name:'Administrador', role:'admin', active:true, pin:'', password:'' }]);
     const activeUsers = () => users().filter(u => u && u.active !== false);
+    const rememberedUser = (() => { try { return String(localStorage.getItem(REMEMBER_USER_KEY) || ''); } catch { return ''; } })();
 
     return await new Promise((resolve) => {
       const wrap = document.createElement('div');
       wrap.id = 'erpLoginGate';
       wrap.style.cssText = 'position:fixed;inset:0;background:rgba(15,15,15,.72);display:flex;align-items:center;justify-content:center;z-index:99999;padding:16px;';
+      let selectedUserId = '';
+      const rememberPassword = (userId, pass, remember) => {
+        const map = readRememberedPasswordMap();
+        if (remember && pass) map[userId] = pass;
+        else delete map[userId];
+        writeRememberedPasswordMap(map);
+        try {
+          if (remember) localStorage.setItem(REMEMBER_USER_KEY, String(userId));
+          else if (localStorage.getItem(REMEMBER_USER_KEY) === String(userId)) localStorage.removeItem(REMEMBER_USER_KEY);
+        } catch { /* ignore */ }
+      };
       const render = (msg='') => {
-        const opts = activeUsers().map(u => `<option value="${esc(u.id)}">${esc(u.name || u.id)}</option>`).join('');
+        const active = activeUsers();
+        const prevDom = wrap.querySelector('#loginUser')?.value || '';
+        const preferred = prevDom || selectedUserId || rememberedUser || '';
+        selectedUserId = active.some(u => String(u.id) === String(preferred)) ? String(preferred) : String(active[0]?.id || '');
+        const savedPassword = String(readRememberedPasswordMap()[selectedUserId] || '');
+        const opts = active.map(u => `<option value="${esc(u.id)}"${String(u.id) === selectedUserId ? ' selected' : ''}>${esc(u.name || u.id)}</option>`).join('');
         wrap.innerHTML = `
           <div style="width:min(420px,100%);background:#fff;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.35);padding:22px 20px;">
             <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><span class="mi" style="font-size:28px;color:#c65a1e">lock</span><h2 style="margin:0;font-size:22px">Entrar no ERP</h2></div>
@@ -6945,20 +10153,30 @@
                 <select class="select" id="loginUser" style="width:100%">${opts}</select>
               </label>
               <label style="display:grid;gap:6px;font-weight:600">Senha
-                <input class="input" id="loginPass" type="password" autocomplete="current-password" placeholder="Digite a senha" style="width:100%">
+                <input class="input" id="loginPass" type="password" autocomplete="current-password" placeholder="Digite a senha" value="${esc(savedPassword)}" style="width:100%">
               </label>
+              <label for="loginRemember" style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;color:#444;cursor:pointer;user-select:none"><input type="checkbox" id="loginRemember" style="width:16px;height:16px;margin:0;accent-color:#e64a0f;flex:none"${savedPassword ? ' checked' : ''}> Memorizar senha</label>
               <div id="loginMsg" style="min-height:18px;color:#c0392b;font-size:13px">${esc(msg)}</div>
               <button class="btn primary" type="button" id="loginBtn" style="width:100%;justify-content:center"><span class="mi">login</span>Entrar</button>
             </div>
           </div>`;
         wrap.querySelector('#loginBtn')?.addEventListener('click', onLogin);
         wrap.querySelector('#loginPass')?.addEventListener('keydown', (e)=>{ if(e.key==='Enter') onLogin(); });
+        wrap.querySelector('#loginUser')?.addEventListener('change', (e) => {
+          selectedUserId = String(e.target.value || '');
+          const saved = String(readRememberedPasswordMap()[selectedUserId] || '');
+          const passEl = wrap.querySelector('#loginPass');
+          if (passEl) passEl.value = saved;
+          const chk = wrap.querySelector('#loginRemember');
+          if (chk) chk.checked = Boolean(saved);
+        });
         setTimeout(()=>wrap.querySelector('#loginPass')?.focus(), 50);
       };
 
       const onLogin = async () => {
         const userId = wrap.querySelector('#loginUser')?.value || '';
         const pass = String(wrap.querySelector('#loginPass')?.value || '');
+        const remember = Boolean(wrap.querySelector('#loginRemember')?.checked);
         const u = users().find(x => String(x.id) === String(userId));
         if (!u) { render('Usuário não encontrado.'); return; }
         const current = String(u.password ?? u.pin ?? '');
@@ -6967,13 +10185,15 @@
           u.password = pass;
           u.pin = pass;
           try { await saveErp(); } catch (err) { render(err?.message || 'Erro ao salvar senha.'); return; }
-          try { sessionStorage.setItem('daggo_erp_user_ok','1'); sessionStorage.setItem('daggo_erp_user_id', String(u.id)); sessionStorage.setItem('daggo_erp_user_name', String(u.name||u.id)); } catch {}
+          rememberPassword(u.id, pass, remember);
+          try { sessionStorage.setItem('daggo_erp_user_ok','1'); sessionStorage.setItem('daggo_erp_user_id', String(u.id)); sessionStorage.setItem('daggo_erp_user_name', String(u.name||u.id)); sessionStorage.setItem('daggo_erp_user_admin', isAdminRecord(u) ? '1' : '0'); } catch {}
           wrap.remove();
           resolve();
           return;
         }
         if (pass !== current) { render('Senha incorreta.'); return; }
-        try { sessionStorage.setItem('daggo_erp_user_ok','1'); sessionStorage.setItem('daggo_erp_user_id', String(u.id)); sessionStorage.setItem('daggo_erp_user_name', String(u.name||u.id)); } catch {}
+        rememberPassword(u.id, pass, remember);
+        try { sessionStorage.setItem('daggo_erp_user_ok','1'); sessionStorage.setItem('daggo_erp_user_id', String(u.id)); sessionStorage.setItem('daggo_erp_user_name', String(u.name||u.id)); sessionStorage.setItem('daggo_erp_user_admin', isAdminRecord(u) ? '1' : '0'); } catch {}
         wrap.remove();
         resolve();
       };
@@ -7002,11 +10222,11 @@
         const current = localStorage.getItem('daggo_app_current_version') || '';
         if (!current) localStorage.setItem('daggo_app_current_version', serverVersion);
         if (updateAvailable) {
-          setStatus(`Atualiza??o dispon?vel (${remoteVersion || serverVersion})`, '#f6c26b');
+          setStatus(`Atualização disponível (${remoteVersion || serverVersion})`, '#f6c26b');
           if (labelEl) labelEl.textContent = 'Atualizar agora';
           btn.dataset.hasUpdate = '1';
         } else if (current && serverVersion !== current) {
-          setStatus(`Atualiza??o dispon?vel (${serverVersion})`, '#f6c26b');
+          setStatus(`Atualização disponível (${serverVersion})`, '#f6c26b');
           if (labelEl) labelEl.textContent = 'Atualizar agora';
           btn.dataset.hasUpdate = '1';
         } else {
@@ -7017,7 +10237,7 @@
           localStorage.setItem('daggo_app_current_version', serverVersion);
         }
       } catch {
-        setStatus('N?o foi poss?vel verificar atualiza??es.', '#d8a0a0');
+        setStatus('Não foi possível verificar atualizações.', '#d8a0a0');
       }
     }
 
@@ -7033,11 +10253,11 @@
           versionInfo = await vr.json().catch(() => null);
         } catch {}
         if (versionInfo && versionInfo.githubRepo) {
-          setStatus('Baixando atualiza??o do GitHub...', '#f6c26b');
+          setStatus('Baixando atualização do GitHub...', '#f6c26b');
           const ur = await fetch('/api/app/update', { method: 'POST' });
           const ud = await ur.json().catch(() => ({}));
-          if (!ur.ok || !ud.ok) throw new Error(ud.error || 'Falha ao baixar/instalar atualiza??o.');
-          setStatus('Atualiza??o instalada. Reiniciando...', '#9ad29a');
+          if (!ur.ok || !ud.ok) throw new Error(ud.error || 'Falha ao baixar/instalar atualização.');
+          setStatus('Atualização instalada. Reiniciando...', '#9ad29a');
         }
         // marca vers?o e limpa cache
         try {
@@ -7074,6 +10294,7 @@
     await requireUserLogin();
     initAppUpdates().catch(() => {});
     setSaveStatus('saved');
+    try { await ensureErp(); } catch { /* a tela trata o erro de acesso aos dados */ }
     setMenu(window.innerWidth > 820);
     renderMenu();
     $('btnMenu')?.addEventListener('click', () => setMenu(!state.menuOpen));

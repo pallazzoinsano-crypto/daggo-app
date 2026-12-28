@@ -1,14 +1,23 @@
-const { app, BrowserWindow, dialog, shell } = require('electron');
+const { app, BrowserWindow, dialog, shell, Notification, powerMonitor } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const http = require('http');
+
+let autoUpdater = null;
+try {
+  ({ autoUpdater } = require('electron-updater'));
+} catch (err) {
+  console.warn('[desktop] electron-updater indisponível:', err && err.message ? err.message : err);
+}
 
 app.setName('Daggo ERP');
 
 const PORT = process.env.PORT || '3000';
 let serverProcess = null;
 let mainWindow = null;
+let updateDownloaded = false;
+let updateInstallStarted = false;
 
 // Uma única instância evita dois servidores tentando usar a mesma porta.
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
@@ -106,6 +115,70 @@ function writeConfigurationNote(runtime) {
   try { fs.writeFileSync(notePath, text, 'utf8'); } catch {}
 }
 
+function setupAutoUpdater() {
+  if (!app.isPackaged || !autoUpdater) return;
+
+  autoUpdater.logger = console;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.allowPrerelease = false;
+
+  const check = () => {
+    if (updateDownloaded || updateInstallStarted) return;
+    autoUpdater.checkForUpdates().catch((err) => {
+      console.warn('[updater] falha ao verificar atualizações:', err && err.message ? err.message : err);
+    });
+  };
+
+  autoUpdater.on('checking-for-update', () => console.log('[updater] verificando atualizações...'));
+  autoUpdater.on('update-available', (info) => {
+    console.log(`[updater] atualização disponível: ${info && info.version ? info.version : ''} — baixando em segundo plano...`);
+  });
+  autoUpdater.on('update-not-available', () => console.log('[updater] aplicativo já está atualizado.'));
+  autoUpdater.on('download-progress', (p) => {
+    if (p && typeof p.percent === 'number' && p.percent >= 100) {
+      console.log('[updater] download concluído.');
+    }
+  });
+  autoUpdater.on('update-downloaded', (info) => {
+    updateDownloaded = true;
+    const version = info && info.version ? info.version : '';
+    console.log(`[updater] atualização ${version} baixada. Será instalada automaticamente quando o app ficar ocioso ou ao fechar.`);
+    try {
+      if (Notification.isSupported()) {
+        new Notification({
+          title: 'Daggo ERP',
+          body: `Atualização ${version} baixada. O aplicativo será reiniciado sozinho quando ficar ocioso ou ao fechar.`
+        }).show();
+      }
+    } catch { /* notificação é opcional */ }
+  });
+  autoUpdater.on('error', (err) => {
+    console.warn('[updater] erro:', err && err.message ? err.message : err);
+  });
+
+  // Verifica ao iniciar e depois a cada 30 minutos.
+  setTimeout(check, 10000);
+  const checkTimer = setInterval(check, 30 * 60 * 1000);
+  if (checkTimer.unref) checkTimer.unref();
+
+  // Se o usuário ficar 2 minutos sem mexer no PC, instala e reabre o app sozinho.
+  // Se estiver usando o sistema, a instalação acontece ao fechar o aplicativo (autoInstallOnAppQuit).
+  const idleTimer = setInterval(() => {
+    if (!updateDownloaded || updateInstallStarted || !autoUpdater) return;
+    try {
+      if (powerMonitor.getSystemIdleTime() >= 120) {
+        updateInstallStarted = true;
+        console.log('[updater] aplicativo ocioso — instalando atualização e reiniciando...');
+        autoUpdater.quitAndInstall(true, true);
+      }
+    } catch (err) {
+      console.warn('[updater] falha ao instalar em ociosidade:', err && err.message ? err.message : err);
+    }
+  }, 30000);
+  if (idleTimer.unref) idleTimer.unref();
+}
+
 function startServer(runtime) {
   const serverPath = path.join(runtime.root, 'backend', 'server.mjs');
 
@@ -196,6 +269,7 @@ if (gotSingleInstanceLock) {
       );
     }
     await createWindow();
+    setupAutoUpdater();
 
     app.on('activate', async () => {
       if (BrowserWindow.getAllWindows().length === 0) await createWindow();

@@ -1,9 +1,14 @@
-const CACHE = 'daggo-app-v21';
+const CACHE = 'daggo-app-v93';
 const APP_SHELL = [
   '/pdv.html', '/pdv.css', '/pdv.js', '/pwa-update.js',
   '/ia.css', '/ia.js', '/assets/daggo-ia.svg',
-  '/erp.html', '/erp.css', '/erp.js',
+  '/erp.html', '/erp.css', '/erp.js', '/brasil-mapa.js',
   '/entregador.html', '/entregador.css', '/entregador.js',
+  '/vendor/leaflet/leaflet.js', '/vendor/leaflet/leaflet.css',
+  '/vendor/leaflet/images/layers.png', '/vendor/leaflet/images/layers-2x.png',
+  '/vendor/leaflet/images/marker-icon.png', '/vendor/leaflet/images/marker-icon-2x.png',
+  '/vendor/leaflet/images/marker-shadow.png',
+  '/icon.svg',
   '/assets/material-icons-outlined.woff2',
   '/manifest.webmanifest',
   '/manifest-pdv.webmanifest', '/manifest-erp.webmanifest', '/manifest-entregador.webmanifest',

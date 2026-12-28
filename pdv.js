@@ -14,6 +14,8 @@
   const SELLER_TOKEN_KEY = 'daggo:pdvSellerToken';
   const SELLER_SESSION_KEY = 'daggo:pdvSellerSession';
   const OPERATOR_KEY = 'daggo:pdvOperator';
+  const REMEMBER_SELLER_KEY = 'daggo:pdvRememberSeller';
+  const REMEMBER_ADMIN_KEY = 'daggo:pdvRememberAdmin';
 
   const $ = (id) => document.getElementById(id);
 
@@ -186,6 +188,23 @@
     if (state.token) headers['x-admin-token'] = state.token;
     else if (state.sellerToken) headers['x-seller-token'] = state.sellerToken;
     return headers;
+  }
+
+  async function lookupCepRaw(cep) {
+    const digits = String(cep || '').replace(/\D/g, '');
+    if (digits.length !== 8) return null;
+    const res = await fetch(`https://viacep.com.br/ws/${digits}/json/`);
+    if (!res.ok) throw new Error('Falha ao consultar CEP.');
+    const data = await res.json();
+    if (data && data.erro) return null;
+    return {
+      cep: data.cep || digits,
+      address: data.logradouro || '',
+      neighborhood: data.bairro || '',
+      city: data.localidade || '',
+      state: data.uf || '',
+      complement: data.complemento || ''
+    };
   }
 
   async function api(path, options = {}) {
@@ -443,11 +462,23 @@
     const units = Array.isArray(erp?.productUnits) ? erp.productUnits : [];
     const byCode = new Map();
     const byName = new Map();
+    const hiddenCodes = new Set();
+    const hiddenNames = new Set();
     for (const ex of extras) {
       if (!ex) continue;
+      if (ex.productionStock === true) {
+        const c = norm(ex.code || ''); if (c) hiddenCodes.add(c);
+        const n = norm(ex.name || ''); if (n) hiddenNames.add(n);
+      }
       if (ex.code) byCode.set(norm(ex.code), ex);
       if (ex.name) byName.set(norm(ex.name), ex);
     }
+    const isProductionStock = (item) => {
+      if (!item) return false;
+      if (item.productionStock === true) return true;
+      const c = norm(item.code || ''); const n = norm(item.name || '');
+      return Boolean((c && hiddenCodes.has(c)) || (n && hiddenNames.has(n)));
+    };
     const used = new Set();
     const build = (base, ex, inCatalog) => {
       if (ex) used.add(ex);
@@ -471,11 +502,14 @@
     const out = [];
     for (const p of rawList) {
       if (!p || !p.name) continue;
+      if (isProductionStock(p)) continue;
       const ex = (p.code && byCode.get(norm(p.code))) || byName.get(norm(p.name)) || null;
+      if (isProductionStock(ex)) continue;
       out.push(build(p, ex, true));
     }
     for (const ex of extras) {
       if (!ex || !ex.name || used.has(ex)) continue;
+      if (isProductionStock(ex)) continue;
       out.push(build({ code: ex.code || '', name: ex.name, price: ex.price, active: ex.active !== false }, ex, false));
     }
     return out.filter((p) => p.active !== false && p.name);
@@ -806,6 +840,23 @@
     } catch { /* ignore */ }
     renderCustomerLabel();
     if (state.screen === 'payment') renderPaymentScreen();
+  }
+
+  function currentCustomerRecord() {
+    const c = state.customer || {};
+    const phone = String(c.telefone || '').replace(/\D/g, '');
+    const nameKey = norm(c.nome || '');
+    const list = Array.isArray(state.customers) ? state.customers : [];
+    if (phone) {
+      const byPhone = list.find((x) => String(x?.telefone || x?.phone || '').replace(/\D/g, '') === phone);
+      if (byPhone) return byPhone;
+    }
+    if (nameKey) return list.find((x) => norm(x?.nome || x?.name || '') === nameKey) || null;
+    return null;
+  }
+  function customerCreditLimit() {
+    const c = currentCustomerRecord();
+    return c ? Math.max(0, Number(c.limiteCredito) || 0) : 0;
   }
 
   function syncViewSelects() {
@@ -1399,6 +1450,11 @@
     let error = '';
     if (!validAmount) error = 'Informe um valor maior que zero.';
     else if (pd.amount > pd.due + 0.005) error = `O valor não pode ser maior que o restante a pagar (${money(pd.due)}).`;
+    else if (pd.metodo === 'crediario') {
+      const limit = customerCreditLimit();
+      if (limit <= 0) error = 'Cliente sem limite de crédito. Não é possível vender no crediário para este cliente.';
+      else if (pd.amount > limit + 0.005) error = `Limite de crédito insuficiente (disponível ${money(limit)}).`;
+    }
     let ok = !error;
     if (pd.metodo === 'dinheiro') {
       const recEl = $('pdReceived');
@@ -1419,8 +1475,9 @@
     const instInfo = $('pdInstInfo');
     if (instInfo) {
       const n = Math.max(1, Math.round(Number(pd.installments) || 1));
-      if (pd.amount > 0) instInfo.textContent = n > 1 ? `${n}x de ${money(pd.amount / n)} sem juros (total ${money(pd.amount)})` : `À vista — ${money(pd.amount)}`;
-      else instInfo.textContent = '';
+      const creditSuffix = pd.metodo === 'crediario' ? ` • Limite disponível: ${money(customerCreditLimit())}` : '';
+      if (pd.amount > 0) instInfo.textContent = (n > 1 ? `${n}x de ${money(pd.amount / n)} sem juros (total ${money(pd.amount)})` : `À vista — ${money(pd.amount)}`) + creditSuffix;
+      else instInfo.textContent = creditSuffix ? creditSuffix.replace(/^ • /, '') : '';
     }
     if (errEl) errEl.textContent = error;
     if (confirmBtn) confirmBtn.disabled = !ok;
@@ -1433,6 +1490,19 @@
     if (due <= 0.005) {
       toast('O pagamento já está completo. Remova um pagamento para alterar.', 'info', 'check_circle');
       return;
+    }
+    if (metodo === 'crediario') {
+      if (!state.customer?.nome) {
+        toast('Selecione o cliente para vender no crediário.', 'error', 'person');
+        openCustomerModal();
+        return;
+      }
+      const cust = currentCustomerRecord();
+      const limit = cust ? Math.max(0, Number(cust.limiteCredito) || 0) : 0;
+      if (!cust || cust.bloqueado || limit <= 0) {
+        toast(`Cliente sem limite de crédito. Não é possível vender no crediário para ${state.customer?.nome || 'este cliente'}.`, 'error', 'warning');
+        return;
+      }
     }
     const isCash = metodo === 'dinheiro';
     const isCredit = metodo === 'cartao_credito';
@@ -1672,6 +1742,19 @@
       toast('Informe o WhatsApp/telefone do cliente para enviar a cobrança.', 'error', 'person');
       openCustomerModal();
       return;
+    }
+    const crediarioTotal = round2(state.payments.filter((p) => p.metodo === 'crediario').reduce((sum, p) => sum + (Number(p.valor) || 0), 0));
+    if (crediarioTotal > 0) {
+      const cust = currentCustomerRecord();
+      const limit = cust ? Math.max(0, Number(cust.limiteCredito) || 0) : 0;
+      if (!cust || cust.bloqueado || limit <= 0) {
+        toast('Cliente sem limite de crédito. Não é possível vender no crediário para este cliente.', 'error', 'warning');
+        return;
+      }
+      if (crediarioTotal > limit + 0.005) {
+        toast(`Limite de crédito insuficiente: disponível ${money(limit)}, crediário ${money(crediarioTotal)}.`, 'error', 'warning');
+        return;
+      }
     }
     const payload = buildSalePayload();
     state.saving = true;
@@ -2581,8 +2664,35 @@
   function openConfig() {
     closeDrawer();
     if ($('tokenInput')) $('tokenInput').value = state.token || '';
+    if ($('tokenRemember')) $('tokenRemember').checked = Boolean(readRememberedCredential(REMEMBER_ADMIN_KEY));
     renderConfigInfo();
     openModal('configModal');
+  }
+
+  function readRememberedCredential(key) {
+    try { return String(localStorage.getItem(key) || '').trim(); } catch { return ''; }
+  }
+  function saveRememberedCredential(key, value, remember) {
+    try {
+      if (remember && value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
+    } catch { /* ignore */ }
+  }
+  function applyRememberedLogins() {
+    const sellerCode = readRememberedCredential(REMEMBER_SELLER_KEY);
+    const adminToken = readRememberedCredential(REMEMBER_ADMIN_KEY);
+    if ($('sellerLoginCode')) $('sellerLoginCode').value = sellerCode;
+    if ($('sellerRemember')) $('sellerRemember').checked = Boolean(sellerCode);
+    if ($('adminLoginToken')) $('adminLoginToken').value = adminToken;
+    if ($('adminRemember')) $('adminRemember').checked = Boolean(adminToken);
+    if ($('sellerLoginToggle') && $('sellerLoginCode')) {
+      $('sellerLoginCode').type = 'password';
+      $('sellerLoginToggle').innerHTML = '<span class="mi">visibility</span>';
+    }
+    if ($('adminLoginToggle') && $('adminLoginToken')) {
+      $('adminLoginToken').type = 'password';
+      $('adminLoginToggle').innerHTML = '<span class="mi">visibility</span>';
+    }
   }
 
   function showLogin(message = '') {
@@ -2591,6 +2701,7 @@
     gate.hidden = false;
     closeDrawer();
     refreshLock();
+    applyRememberedLogins();
     if (message) showSellerLoginError(message);
     setTimeout(() => { if (gate.hidden === false) $('sellerLoginCode')?.focus(); }, 60);
   }
@@ -2676,6 +2787,7 @@
       $('sellerLoginCode')?.focus();
       return;
     }
+    const rememberLogin = Boolean($('sellerRemember')?.checked);
     const btn = $('sellerLoginBtn');
     const normalLabel = '<span class="mi">login</span><span>Entrar</span>';
     state.loggingIn = true;
@@ -2698,6 +2810,7 @@
         localStorage.removeItem(TOKEN_KEY);
         localStorage.setItem(SELLER_TOKEN_KEY, code);
       } catch { /* ignore */ }
+      saveRememberedCredential(REMEMBER_SELLER_KEY, code, rememberLogin);
       state.token = '';
     syncManualUi();
     syncManualUi();
@@ -2740,6 +2853,7 @@
       $('adminLoginToken')?.focus();
       return;
     }
+    const rememberLogin = Boolean($('adminRemember')?.checked);
     const btn = $('adminLoginBtn');
     const normalLabel = '<span class="mi">login</span> Entrar como administrador';
     state.loggingIn = true;
@@ -2757,6 +2871,7 @@
       showAdminLoginError('Token inválido. Use o valor de VIDEOS_ADMIN_TOKEN do servidor.');
       return;
     }
+    saveRememberedCredential(REMEMBER_ADMIN_KEY, raw, rememberLogin);
     $('adminLoginToken').value = '';
     await applyAdminAccess(raw, { offlineOk: offline });
   }
@@ -2768,6 +2883,7 @@
       $('tokenInput')?.focus();
       return;
     }
+    const rememberToken = Boolean($('tokenRemember')?.checked);
     const btn = $('btnSaveToken');
     const old = btn ? btn.innerHTML : '';
     if (btn) { btn.disabled = true; btn.textContent = 'Validando...'; }
@@ -2785,6 +2901,7 @@
       if (btn) { btn.disabled = false; btn.innerHTML = old; }
     }
     if (!valid) return;
+    saveRememberedCredential(REMEMBER_ADMIN_KEY, raw, rememberToken);
     await applyAdminAccess(raw, { offlineOk: offline, fromModal: true });
   }
 
@@ -2812,6 +2929,7 @@
     if (state.screen === 'payment') return 'Pagamento';
     if (state.screen === 'success') return 'Venda concluída';
     if (state.screen === 'sales') return 'Vendas do dia';
+    if (state.screen === 'customers') return 'Cadastrar clientes';
     if (state.screen === 'closing') return 'Fechar caixa';
     return 'Daggo PDV';
   }
@@ -2894,6 +3012,374 @@
     renderHome();
   }
 
+  function renderCustomersScreen() {
+    const box = $('customersContent');
+    if (!box || box.getAttribute('data-rendered') === '1') return;
+    box.setAttribute('data-rendered', '1');
+    const tipoOpts = ['Pessoa física', 'Pessoa jurídica', 'Estrangeiro']
+      .map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+    const tipoTelOpts = ['Celular', 'Comercial', 'Residencial', 'WhatsApp', 'Outro']
+      .map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+    box.innerHTML = `
+      <div class="card pdv-customer-card">
+        <div class="card-body">
+          <div class="cust-card-head">
+            <h3><span class="mi">person</span>Novo cliente</h3>
+            <p>O cadastro entra com situação Pendente e será ativado pelo ERP após a consulta.</p>
+          </div>
+          <div class="section-label"><span class="mi">badge</span>Informações gerais</div>
+          <form id="pdvCustForm" novalidate>
+            <div class="form-grid">
+              <div class="field">
+                <label for="pcCodigo">Código</label>
+                <input class="input" id="pcCodigo" type="text" placeholder="Automático" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="pcTipo">Tipo de cliente</label>
+                <select class="input" id="pcTipo">${tipoOpts}</select>
+              </div>
+              <div class="field">
+                <label for="pcCpfCnpj" id="pcDocLabel">CPF</label>
+                <input class="input" id="pcCpfCnpj" type="text" placeholder="000.000.000-00" autocomplete="off">
+              </div>
+              <div class="field">
+                <label>Situação</label>
+                <div style="display:flex;align-items:center;min-height:42px"><span class="badge amber" title="O cadastro será analisado e ativado no ERP"><span class="mi" style="font-size:14px">hourglass_top</span>Pendente</span></div>
+              </div>
+              <div class="field span2">
+                <label for="pcNome">Nome <b class="req">*</b></label>
+                <input class="input" id="pcNome" type="text" placeholder="Nome do cliente" autocomplete="off" maxlength="120">
+              </div>
+              <div class="field">
+                <label for="pcApelido">Apelido</label>
+                <input class="input" id="pcApelido" type="text" placeholder="Apelido" autocomplete="off" maxlength="120">
+              </div>
+              <div class="field">
+                <label for="pcNasc" id="pcNascLabel">Data de nascimento</label>
+                <input class="input" id="pcNasc" type="date">
+              </div>
+              <div class="field">
+                <label for="pcRg">RG</label>
+                <input class="input" id="pcRg" type="text" placeholder="RG" autocomplete="off" maxlength="30">
+              </div>
+              <div class="field">
+                <label for="pcIE">Inscrição estadual</label>
+                <input class="input" id="pcIE" type="text" placeholder="Inscrição estadual" autocomplete="off" maxlength="40">
+              </div>
+              <div class="field">
+                <label for="pcTipoTel">Tipo tel.</label>
+                <select class="input" id="pcTipoTel">${tipoTelOpts}</select>
+              </div>
+              <div class="field">
+                <label for="pcTelefone">Telefone</label>
+                <input class="input" id="pcTelefone" type="tel" inputmode="tel" placeholder="Somente números" autocomplete="off" maxlength="40">
+              </div>
+              <div class="field">
+                <label for="pcEmail">E-mail</label>
+                <input class="input" id="pcEmail" type="email" placeholder="email@exemplo.com" autocomplete="off" maxlength="160">
+              </div>
+              <div class="field">
+                <label for="pcContato">Contato</label>
+                <input class="input" id="pcContato" type="text" placeholder="Pessoa de contato" autocomplete="off" maxlength="120">
+              </div>
+            </div>
+            <div class="section-label section-label-row">
+              <span class="mi">location_on</span>
+              <span>Endereço <small>(opcional)</small></span>
+              <button class="geo-btn" id="pcGeoBtn" type="button" aria-label="Usar minha localização atual" title="Usar minha localização atual"><span class="mi">my_location</span></button>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="pcCep">CEP</label>
+                <input class="input" id="pcCep" type="text" inputmode="numeric" placeholder="00000-000" autocomplete="off" maxlength="9">
+              </div>
+              <div class="field">
+                <label for="pcNumero">Número</label>
+                <input class="input" id="pcNumero" type="text" placeholder="Nº" autocomplete="off" maxlength="30">
+              </div>
+              <div class="field span2">
+                <label for="pcEndereco">Endereço</label>
+                <input class="input" id="pcEndereco" type="text" placeholder="Rua, Avenida..." autocomplete="off" maxlength="200">
+              </div>
+              <div class="field">
+                <label for="pcComplemento">Complemento</label>
+                <input class="input" id="pcComplemento" type="text" placeholder="Apto, sala..." autocomplete="off" maxlength="120">
+              </div>
+              <div class="field">
+                <label for="pcBairro">Bairro</label>
+                <input class="input" id="pcBairro" type="text" placeholder="Bairro" autocomplete="off" maxlength="100">
+              </div>
+              <div class="field">
+                <label for="pcCidade">Cidade</label>
+                <input class="input" id="pcCidade" type="text" placeholder="Cidade" autocomplete="off" maxlength="100">
+              </div>
+              <div class="field">
+                <label for="pcEstado">Estado</label>
+                <input class="input" id="pcEstado" type="text" placeholder="UF" autocomplete="off" maxlength="2">
+              </div>
+              <div class="field span2">
+                <label for="pcReferencia">Referência</label>
+                <input class="input" id="pcReferencia" type="text" placeholder="Ponto de referência" autocomplete="off" maxlength="200">
+              </div>
+            </div>
+            <p class="feedback" id="pcFeedback" role="status" aria-live="polite"></p>
+            <div class="customer-form-actions">
+              <button class="btn-primary" type="submit" id="pcSave"><span class="mi">save</span>Salvar cliente</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+
+    const form = box.querySelector('#pdvCustForm');
+    const q = (id) => box.querySelector('#' + id);
+    const tipo = q('pcTipo');
+    const docLabel = q('pcDocLabel');
+    const docInput = q('pcCpfCnpj');
+    const nascLabel = q('pcNascLabel');
+    const syncTipo = () => {
+      const v = tipo ? tipo.value : 'Pessoa física';
+      const isPF = v === 'Pessoa física';
+      const isPJ = v === 'Pessoa jurídica';
+      if (docLabel) docLabel.textContent = isPF ? 'CPF' : (isPJ ? 'CNPJ' : 'Documento');
+      if (docInput) docInput.placeholder = isPF ? '000.000.000-00' : (isPJ ? '00.000.000/0000-00' : 'Documento');
+      if (nascLabel) nascLabel.textContent = isPJ ? 'Data de fundação' : 'Data de nascimento';
+    };
+    if (tipo) tipo.addEventListener('change', syncTipo);
+    syncTipo();
+
+    const cepEl = q('pcCep');
+    if (cepEl) {
+      let lastCep = '';
+      const runCep = async () => {
+        const digits = String(cepEl.value || '').replace(/\D/g, '');
+        if (digits.length !== 8 || digits === lastCep) return;
+        lastCep = digits;
+        try {
+          const data = await lookupCepRaw(digits);
+          if (!data) { toast('CEP não encontrado.', 'warn'); return; }
+          const setVal = (id, val, force = false) => {
+            if (!val) return;
+            const el = q(id);
+            if (el && (force || !el.value)) el.value = val;
+          };
+          if (data.cep) cepEl.value = data.cep;
+          setVal('pcEndereco', data.address, true);
+          setVal('pcBairro', data.neighborhood, true);
+          setVal('pcCidade', data.city, true);
+          setVal('pcEstado', data.state, true);
+          setVal('pcComplemento', data.complement, false);
+          toast('Endereço preenchido pelo CEP.', 'success');
+        } catch {
+          toast('Não foi possível buscar o CEP.', 'error');
+        }
+      };
+      cepEl.addEventListener('blur', runCep);
+      cepEl.addEventListener('change', runCep);
+      cepEl.addEventListener('input', () => {
+        const digits = String(cepEl.value || '').replace(/\D/g, '');
+        if (digits.length === 8) runCep();
+      });
+      const estadoEl = q('pcEstado');
+      if (estadoEl) estadoEl.addEventListener('input', () => { estadoEl.value = estadoEl.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2); });
+    }
+
+    const geoBtn = q('pcGeoBtn');
+    if (geoBtn) {
+      geoBtn.addEventListener('click', () => {
+        const fb = q('pcFeedback');
+        if (fb) { fb.className = 'feedback'; fb.textContent = ''; }
+        if (!navigator.geolocation) {
+          toast('Localização não disponível neste dispositivo.', 'error');
+          return;
+        }
+        if (!window.isSecureContext) {
+          toast('A localização precisa de conexão segura (HTTPS ou localhost).', 'error');
+          return;
+        }
+        const old = geoBtn.innerHTML;
+        geoBtn.disabled = true;
+        geoBtn.innerHTML = '<span class="mi spin">sync</span>';
+        if (fb) fb.textContent = 'Calibrando localização...';
+        const setFb = (msg, isError = false) => {
+          if (!fb) return;
+          fb.className = isError ? 'feedback error' : 'feedback';
+          fb.textContent = msg || '';
+        };
+        const finishBtn = () => {
+          geoBtn.disabled = false;
+          geoBtn.innerHTML = old;
+        };
+        const fail = (msg) => {
+          finishBtn();
+          setFb(msg, true);
+          toast(msg, 'error');
+        };
+        // Coleta várias leituras (watchPosition) e usa a de melhor precisão,
+        // evitando posições antigas em cache ou leituras imprecisas por rede.
+        const getBestPosition = () => new Promise((resolve, reject) => {
+          let best = null;
+          let done = false;
+          let watchId = null;
+          let timer = null;
+          const cleanup = () => {
+            if (watchId != null) { try { navigator.geolocation.clearWatch(watchId); } catch { /* ignore */ } }
+            if (timer != null) clearTimeout(timer);
+          };
+          const finish = (err) => {
+            if (done) return;
+            done = true;
+            cleanup();
+            if (err) reject(err); else resolve(best);
+          };
+          const consider = (pos) => {
+            if (!pos || !pos.coords) return;
+            const acc = Number(pos.coords.accuracy) || Infinity;
+            if (!best || acc < (Number(best.coords.accuracy) || Infinity)) best = pos;
+            const label = Number.isFinite(acc)
+              ? (acc < 1000 ? `${Math.round(acc)} m` : `${(acc / 1000).toFixed(1).replace('.', ',')} km`)
+              : '?';
+            if (fb && !fb.classList.contains('error')) fb.textContent = `Calibrando localização... precisão ~${label}`;
+            if (acc <= 25) finish();
+          };
+          timer = setTimeout(() => {
+            if (best) finish();
+            else finish(new Error('Tempo esgotado ao obter a localização. Vá para um local aberto e tente novamente.'));
+          }, 9000);
+          try {
+            watchId = navigator.geolocation.watchPosition(consider, (err) => {
+              if (err && err.code === 1) {
+                const e = new Error('Permita o acesso à localização para preencher o endereço.');
+                e.code = 1;
+                finish(e);
+              } else if (!best) {
+                const e = new Error('Não foi possível obter sua localização. Verifique se o GPS/localização está ativo.');
+                e.code = err?.code;
+                finish(e);
+              }
+            }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+          } catch (err) {
+            finish(err);
+          }
+        });
+        (async () => {
+          try {
+            const pos = await getBestPosition();
+            const { latitude, longitude } = pos.coords;
+            const accuracy = Number(pos.coords.accuracy) || 0;
+            console.debug('PDV geolocalização', { latitude, longitude, accuracy });
+            if (accuracy > 2000) {
+              const label = `${(accuracy / 1000).toFixed(1).replace('.', ',')} km`;
+              fail(`Localização muito imprecisa (precisão ~${label}). Ative o GPS/localização precisa do aparelho e tente novamente.`);
+              return;
+            }
+            if (fb) fb.textContent = 'Buscando endereço da localização...';
+            const data = await api(`/api/geo/reverse?lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}`);
+            const setGeo = (id, val) => { const el = q(id); if (el) el.value = val || ''; };
+            setGeo('pcCep', data?.cep || '');
+            setGeo('pcEndereco', data?.endereco || '');
+            setGeo('pcBairro', data?.bairro || '');
+            setGeo('pcCidade', data?.cidade || '');
+            setGeo('pcEstado', String(data?.estado || '').toUpperCase().slice(0, 2));
+            if (data?.cep || data?.endereco || data?.cidade) {
+              finishBtn();
+              if (accuracy > 300) {
+                const label = `${Math.round(accuracy)} m`;
+                setFb(`Endereço preenchido, mas a localização está aproximada (precisão ~${label}). Confira os dados.`);
+                toast('Endereço preenchido. Confira os dados pela precisão da localização.', 'info');
+              } else {
+                setFb('');
+                toast('Endereço preenchido pela localização.', 'success');
+              }
+              q('pcNumero')?.focus();
+            } else {
+              fail('Não foi possível identificar o endereço da localização.');
+            }
+          } catch (err) {
+            fail(err?.message || 'Não foi possível obter o endereço da localização.');
+          }
+        })();
+      });
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fb = q('pcFeedback');
+      if (fb) { fb.className = 'feedback'; fb.textContent = ''; }
+      const nome = String(q('pcNome')?.value || '').trim();
+      if (nome.length < 2) {
+        if (fb) { fb.textContent = 'Informe o nome do cliente.'; fb.classList.add('error'); }
+        q('pcNome')?.focus();
+        return;
+      }
+      const payload = {
+        nome,
+        codigo: String(q('pcCodigo')?.value || '').trim(),
+        tipoCliente: String(q('pcTipo')?.value || 'Pessoa física').trim(),
+        cpfCnpj: String(q('pcCpfCnpj')?.value || '').trim(),
+        situacao: 'Pendente',
+        apelido: String(q('pcApelido')?.value || '').trim(),
+        dataNascimento: String(q('pcNasc')?.value || '').trim(),
+        rg: String(q('pcRg')?.value || '').trim(),
+        inscricaoEstadual: String(q('pcIE')?.value || '').trim(),
+        tipoTel: String(q('pcTipoTel')?.value || 'Celular').trim(),
+        telefone: String(q('pcTelefone')?.value || '').trim(),
+        email: String(q('pcEmail')?.value || '').trim(),
+        contato: String(q('pcContato')?.value || '').trim(),
+        cep: String(q('pcCep')?.value || '').trim(),
+        endereco: String(q('pcEndereco')?.value || '').trim(),
+        numero: String(q('pcNumero')?.value || '').trim(),
+        complemento: String(q('pcComplemento')?.value || '').trim(),
+        bairro: String(q('pcBairro')?.value || '').trim(),
+        cidade: String(q('pcCidade')?.value || '').trim(),
+        estado: String(q('pcEstado')?.value || '').trim().toUpperCase(),
+        referencia: String(q('pcReferencia')?.value || '').trim(),
+        origem: 'pdv'
+      };
+      payload.telefones = (payload.telefone || payload.contato)
+        ? [{ tipo: payload.tipoTel, numero: payload.telefone, contato: payload.contato }]
+        : [];
+      payload.emails = payload.email
+        ? [{ email: payload.email, contato: payload.contato }]
+        : [];
+      payload.enderecos = (payload.cep || payload.endereco || payload.cidade || payload.bairro || payload.numero)
+        ? [{
+            cep: payload.cep,
+            estado: payload.estado,
+            cidade: payload.cidade,
+            endereco: payload.endereco,
+            numero: payload.numero,
+            complemento: payload.complemento,
+            bairro: payload.bairro,
+            referencia: payload.referencia
+          }]
+        : [];
+      const btn = q('pcSave');
+      const old = btn ? btn.innerHTML : '';
+      if (btn) { btn.disabled = true; btn.innerHTML = '<span class="mi spin">sync</span>Salvando...'; }
+      try {
+        await api('/api/customers/upsert', { method: 'POST', body: JSON.stringify({ cliente: payload }) });
+        state.customersLoaded = false;
+        toast('Cliente cadastrado como Pendente. Aguardando aprovação no ERP.', 'success', 'person_add');
+        form.reset();
+        if (q('pcTipo')) q('pcTipo').value = 'Pessoa física';
+        if (q('pcTipoTel')) q('pcTipoTel').value = 'Celular';
+        syncTipo();
+        q('pcNome')?.focus();
+      } catch (err) {
+        if (fb) { fb.textContent = err?.message || 'Não foi possível salvar o cliente.'; fb.classList.add('error'); }
+      } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = old; }
+      }
+    });
+  }
+
+  function goToCustomers() {
+    closeDrawer();
+    if (state.scan.active) stopScan();
+    renderCustomersScreen();
+    showScreen('customers');
+  }
+
   // =====================================================================
   // Eventos
   // =====================================================================
@@ -2930,6 +3416,7 @@
         closeDrawer();
         if (dest === 'home') { goHome(); return; }
         if (dest === 'sales') { state.salesDate = todaySP(); goToSales(false); return; }
+        if (dest === 'customers') { goToCustomers(); return; }
         if (dest === 'closing') { goToClosing(); return; }
         if (dest === 'pending') { state.salesDate = todaySP(); goToSales(true); return; }
         if (dest === 'sync') { refreshData().then((ok) => { toast(ok ? 'Catálogo e ERP sincronizados.' : 'Não foi possível sincronizar o catálogo agora.', ok ? 'success' : 'error', 'sync'); if (state.screen === 'home') renderHome(); else if (state.screen === 'category') renderCategory(); }).catch(() => {}); return; }
@@ -3192,6 +3679,7 @@
     on('btnMenu', openDrawer);
     on('btnCloseDrawer', closeDrawer);
     on('drawerBackdrop', closeDrawer);
+    on('btnCustomersBack', goHome);
     on('btnConfigTop', openConfig);
     on('btnManualTop', openManual);
     on('btnManualCart', openManual);
@@ -3317,14 +3805,14 @@
         const current = localStorage.getItem('daggo_app_current_version') || '';
         if (!current) localStorage.setItem('daggo_app_current_version', serverVersion);
         if (updateAvailable || (current && serverVersion !== current)) {
-          setStatus(`Atualiza??o dispon?vel (${remoteVersion || serverVersion})`, '#f6c26b');
+          setStatus(`Atualização disponível (${remoteVersion || serverVersion})`, '#f6c26b');
           if (labelEl) labelEl.textContent = 'Atualizar agora';
         } else {
           setStatus(`App atualizado (${serverVersion})`, '#9ad29a');
           if (labelEl) labelEl.textContent = 'Verificar novamente';
           localStorage.setItem('daggo_app_current_version', serverVersion);
         }
-      } catch { setStatus('N?o foi poss?vel verificar atualiza??es.', '#d8a0a0'); }
+      } catch { setStatus('Não foi possível verificar atualizações.', '#d8a0a0'); }
     }
     btn.addEventListener('click', async () => {
       btn.disabled = true;
@@ -3334,10 +3822,10 @@
         let versionInfo = null;
         try { const vr = await fetch('/api/app/version', { cache: 'no-store' }); versionInfo = await vr.json().catch(() => null); } catch {}
         if (versionInfo && versionInfo.githubRepo) {
-          setStatus('Baixando atualiza??o do GitHub...', '#f6c26b');
+          setStatus('Baixando atualização do GitHub...', '#f6c26b');
           const ur = await fetch('/api/app/update', { method: 'POST' });
           const ud = await ur.json().catch(() => ({}));
-          if (!ur.ok || !ud.ok) throw new Error(ud.error || 'Falha ao baixar/instalar atualiza??o.');
+          if (!ur.ok || !ud.ok) throw new Error(ud.error || 'Falha ao baixar/instalar atualização.');
         }
         try { const res = await fetch('/api/app/version', { cache: 'no-store' }); const data = await res.json().catch(() => ({})); localStorage.setItem('daggo_app_current_version', String(data.version || 'dev')); } catch {}
         if ('serviceWorker' in navigator) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister().catch(() => {}))); }

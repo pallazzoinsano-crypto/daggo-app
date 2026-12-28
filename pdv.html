@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="pdv.css?v=34">
+  <link rel="stylesheet" href="pdv.css?v=42">
   <link rel="stylesheet" href="ia.css?v=20">
 </head>
 <body>
@@ -25,23 +25,22 @@
     <div class="login-glow" aria-hidden="true"></div>
     <div class="login-card">
       <div class="login-brand">
-        <span class="login-logo" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="26" height="26" fill="none"><path d="M4 7h10v8H4z" stroke="currentColor" stroke-width="1.8"/><path d="M14 10h3.6l2.4 3v2h-6v-5z" stroke="currentColor" stroke-width="1.8"/><circle cx="8" cy="17.2" r="1.7" stroke="currentColor" stroke-width="1.6"/><circle cx="16.6" cy="17.2" r="1.7" stroke="currentColor" stroke-width="1.6"/></svg>
-        </span>
+        <span class="login-logo" aria-hidden="true"><span class="mi">storefront</span></span>
         <div>
           <strong>Daggo <span>PDV</span></strong>
           <small>App de vendas</small>
         </div>
       </div>
       <h1>Entre para vender</h1>
-      <p class="login-sub">Digite seu código de vendedor para registrar vendas com o seu nome. O código é gerado no ERP ao cadastrar o vendedor.</p>
+      <p class="login-sub">Registre suas vendas com o seu nome, consulte o catálogo e receba pagamentos. O código é gerado no ERP ao cadastrar o vendedor.</p>
       <form id="sellerLoginForm" novalidate>
-        <label for="sellerLoginCode">Código do vendedor</label>
+        <label for="sellerLoginCode">Código de acesso do vendedor</label>
         <div class="login-field">
-          <span class="mi">badge</span>
+          <span class="mi">key</span>
           <input id="sellerLoginCode" type="password" placeholder="Digite seu código" autocomplete="off" autocapitalize="off" spellcheck="false" required>
           <button type="button" id="sellerLoginToggle" aria-label="Mostrar ou ocultar código"><span class="mi">visibility</span></button>
         </div>
+        <label class="remember-row" for="sellerRemember"><input type="checkbox" id="sellerRemember"><span>Memorizar senha</span></label>
         <div class="login-error" id="sellerLoginError" role="alert" hidden></div>
         <button class="btn primary big" id="sellerLoginBtn" type="submit"><span class="mi">login</span><span>Entrar</span></button>
       </form>
@@ -53,12 +52,13 @@
           <input id="adminLoginToken" type="password" placeholder="Token do servidor" autocomplete="off" autocapitalize="off" spellcheck="false">
           <button type="button" id="adminLoginToggle" aria-label="Mostrar ou ocultar token"><span class="mi">visibility</span></button>
         </div>
+        <label class="remember-row" for="adminRemember"><input type="checkbox" id="adminRemember"><span>Memorizar senha</span></label>
         <div class="login-error" id="adminLoginError" role="alert" hidden></div>
         <button class="btn ghost" id="adminLoginBtn" type="submit"><span class="mi">login</span> Entrar como administrador</button>
       </form>
       <div class="login-help">
         <span class="mi">info</span>
-        <p>Cadastros em <strong>ERP → Pessoas → Equipe → Vendedor</strong>. O administrador entra com o token <code>VIDEOS_ADMIN_TOKEN</code> do servidor.</p>
+        <p>Use o <strong>código individual</strong> cadastrado para você no ERP em <strong>Pessoas → Equipe → Vendedor</strong>. O administrador entra com o token <code>VIDEOS_ADMIN_TOKEN</code> do servidor.</p>
       </div>
     </div>
     <p class="login-foot">Daggo Química · PDV</p>
@@ -172,6 +172,16 @@
         </div>
       </section>
 
+      <!-- ================= CUSTOMER REGISTRATION ================= -->
+      <section class="screen" id="screen-customers" aria-label="Cadastrar clientes">
+        <div class="screen-bar">
+          <button class="tb-btn dark" id="btnCustomersBack" type="button" aria-label="Voltar"><span class="mi">arrow_back</span></button>
+          <h1>Cadastrar clientes</h1>
+          <span class="bar-spacer"></span>
+        </div>
+        <div id="customersContent" class="customers-wrap"></div>
+      </section>
+
       <!-- ================= CASH CLOSING ================= -->
       
     </main>
@@ -191,15 +201,15 @@
   <aside class="drawer" id="drawer" aria-hidden="true" aria-label="Menu do PDV">
     <div class="drawer-head">
       <div class="drawer-logo" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="24" height="24" fill="none"><path d="M4 7h10v8H4z" stroke="currentColor" stroke-width="1.8"/><path d="M14 10h3.6l2.4 3v2h-6v-5z" stroke="currentColor" stroke-width="1.8"/><circle cx="8" cy="17.2" r="1.7" stroke="currentColor" stroke-width="1.6"/><circle cx="16.6" cy="17.2" r="1.7" stroke="currentColor" stroke-width="1.6"/></svg>
+        <span class="mi">storefront</span>
       </div>
       <div class="drawer-title"><strong>Daggo PDV</strong><small id="drawerCompany">Daggo Química</small></div>
       <button class="tb-btn dark" id="btnCloseDrawer" type="button" aria-label="Fechar menu"><span class="mi">close</span></button>
     </div>
     <nav class="drawer-nav">
       <button type="button" data-nav="home"><span class="mi">storefront</span><span>Início / Vender</span></button>
-      <button type="button" data-nav="sales"><span class="mi">receipt_long</span><span>Vendas do dia</span></button>
-      
+      <button type="button" data-nav="sales"><span class="mi">money</span><span>Vendas do dia</span></button>
+      <button type="button" data-nav="customers"><span class="mi">person_add</span><span>Cadastrar clientes</span></button>
       <button type="button" data-nav="pending"><span class="mi">cloud_upload</span><span>Vendas pendentes</span><em id="pendingCount">0</em></button>
       <button type="button" data-nav="sync"><span class="mi">sync</span><span>Sincronizar catálogo</span></button>
       <button type="button" data-nav="config"><span class="mi">settings</span><span>Configurações</span></button>
@@ -209,7 +219,7 @@
         <div style="display:flex;gap:10px;align-items:flex-start">
           <span class="mi" style="color:#f07a2c;font-size:20px;line-height:1.2">system_update</span>
           <div style="min-width:0">
-            <strong style="display:block;font-size:13px;color:#f3f3f3">Atualiza??es</strong>
+            <strong style="display:block;font-size:13px;color:#f3f3f3">Atualizações</strong>
             <small id="updateStatus" style="display:block;color:#bdbdbd;margin-top:2px;line-height:1.3">Verificando...</small>
           </div>
         </div>
@@ -375,6 +385,7 @@
         <div class="field">
           <label for="tokenInput">Acesso administrativo (token)</label>
           <input id="tokenInput" class="input" type="password" placeholder="Cole o token do servidor" autocomplete="off">
+          <label class="remember-row" for="tokenRemember"><input type="checkbox" id="tokenRemember"><span>Memorizar senha</span></label>
           <p class="hint-inline"><span class="mi">info</span> É o mesmo <code>VIDEOS_ADMIN_TOKEN</code> do servidor no PC. Vendedores entram com o código próprio na tela inicial; o token é opcional para quem usa como administrador.</p>
         </div>
         <div class="config-info" id="configInfo"></div>
@@ -420,7 +431,7 @@
   <div class="toast-wrap" id="toastWrap" aria-live="polite" aria-atomic="true"></div>
 
   <script src="ia.js?v=23"></script>
-  <script src="pwa-update.js?v=21"></script>
-  <script src="pdv.js?v=38"></script>
+  <script src="pwa-update.js?v=22"></script>
+  <script src="pdv.js?v=50"></script>
 </body>
 </html>

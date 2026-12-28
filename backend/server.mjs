@@ -60,6 +60,9 @@ let RESEND_API_KEY = '';
 let RESEND_BASE_URL = '';
 let EMAIL_FROM = '';
 let CASH_REPORT_EMAIL = '';
+let CREDIT_BUREAU_ENDPOINT = '';
+let CREDIT_BUREAU_TOKEN = '';
+let CREDIT_BUREAU_PROVIDER = '';
 
 function refreshRuntimeConfigFromEnv() {
   ASAAS_BASE_URL = (process.env.ASAAS_BASE_URL || 'https://api-sandbox.asaas.com/v3').replace(/\/+$/, '');
@@ -75,6 +78,9 @@ function refreshRuntimeConfigFromEnv() {
   RESEND_BASE_URL = (process.env.RESEND_BASE_URL || 'https://api.resend.com').replace(/\/+$/, '');
   EMAIL_FROM = String(process.env.EMAIL_FROM || 'Daggo Qu?mica <onboarding@resend.dev>').trim();
   CASH_REPORT_EMAIL = String(process.env.CASH_REPORT_EMAIL || 'dyego.th@outlook.com').trim();
+  CREDIT_BUREAU_ENDPOINT = String(process.env.CREDIT_BUREAU_ENDPOINT || '').trim();
+  CREDIT_BUREAU_TOKEN = String(process.env.CREDIT_BUREAU_TOKEN || '').trim();
+  CREDIT_BUREAU_PROVIDER = String(process.env.CREDIT_BUREAU_PROVIDER || '').trim();
 }
 refreshRuntimeConfigFromEnv();
 const PAID_EVENTS = new Set(['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED']);
@@ -267,8 +273,63 @@ const withBrasil = (value) => {
   return /brasil/i.test(s) || /(^|,\s*)br$/i.test(s) ? s : `${s}, Brasil`;
 };
 
-const geocodePlace = (query) => {
-  const key = normalizePlaceKey(query);
+// Busca tolerante a erros de digitação (ex.: "Neomesia Sousa" -> "Neomezia Souza").
+// Usado somente quando o Nominatim não encontra o endereço.
+const photonGeocode = async (query, cityHint = '') => {
+  const hint = normalizePlaceKey(String(cityHint || '').replace(/\s*[-/,]\s*[A-Za-z]{2}\s*$/, ''));
+  try {
+    const url = `https://photon.komoot.io/api/?limit=5&q=${encodeURIComponent(query)}`;
+    const res = await fetchComTimeout(url, {
+      headers: {
+        'User-Agent': 'DaggoERP/1.0 (roteiro de entregas; contato@dagogoquimica.com.br)',
+        'Accept': 'application/json'
+      }
+    }, 15000);
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    const features = Array.isArray(data?.features) ? data.features : [];
+    const blockedKeys = new Set(['natural', 'waterway', 'railway', 'aeroway', 'landuse', 'boundary']);
+    const allowedTypes = new Set(['house', 'street', 'locality', 'district', 'city', 'town', 'village']);
+    let best = null;
+    for (const f of features) {
+      const p = f?.properties || {};
+      const coords = Array.isArray(f?.geometry?.coordinates) ? f.geometry.coordinates : [];
+      const lon = Number(coords[0]);
+      const lat = Number(coords[1]);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      if (blockedKeys.has(String(p.osm_key || '').toLowerCase())) continue;
+      const type = String(p.type || '').toLowerCase();
+      if (!allowedTypes.has(type)) continue;
+      const cityKey = normalizePlaceKey(p.city || '');
+      const districtKey = normalizePlaceKey(p.district || '');
+      if (hint) {
+        const cityMatch = cityKey && (cityKey === hint || cityKey.includes(hint) || hint.includes(cityKey));
+        const districtMatch = districtKey && (districtKey === hint || districtKey.includes(hint) || hint.includes(districtKey));
+        if (!cityMatch && !districtMatch) continue;
+      }
+      let score = 0;
+      if (type === 'house') score += 50;
+      else if (type === 'street') score += 40;
+      else if (type === 'locality' || type === 'district') score += 15;
+      else score += 5;
+      if (hint && (cityKey === hint || districtKey === hint)) score += 20;
+      const parts = [p.name || p.street, p.housenumber, p.district, p.city, p.state, p.postcode, p.country]
+        .map((v) => String(v || '').trim())
+        .filter(Boolean);
+      const label = [...new Set(parts)].join(', ') || query;
+      if (!best || score > best.score) best = { score, place: { lat, lon, label } };
+    }
+    return best ? best.place : null;
+  } catch {
+    return null;
+  }
+};
+
+const geocodePlace = (query, options = {}) => {
+  const cityHint = String(options?.cityHint || '').trim();
+  const key = cityHint
+    ? `${normalizePlaceKey(query)}|${normalizePlaceKey(cityHint)}`
+    : normalizePlaceKey(query);
   if (geocodeCache.has(key)) return Promise.resolve(geocodeCache.get(key));
   const run = geocodeQueue.then(async () => {
     if (geocodeCache.has(key)) return geocodeCache.get(key);
@@ -293,9 +354,10 @@ const geocodePlace = (query) => {
     const hit = Array.isArray(data)
       ? data.find((x) => Number.isFinite(Number(x?.lat)) && Number.isFinite(Number(x?.lon)))
       : null;
-    const place = hit
+    let place = hit
       ? { lat: Number(hit.lat), lon: Number(hit.lon), label: String(hit.display_name || query) }
       : null;
+    if (!place) place = await photonGeocode(query, cityHint);
     geocodeCache.set(key, place);
     if (geocodeCache.size > ROUTE_CACHE_LIMIT) geocodeCache.delete(geocodeCache.keys().next().value);
     return place;
@@ -304,11 +366,277 @@ const geocodePlace = (query) => {
   return run;
 };
 
+const reverseGeocodeCache = new Map();
+const BR_STATE_BY_NAME = {
+  'acre': 'AC', 'alagoas': 'AL', 'amapa': 'AP', 'amazonas': 'AM', 'bahia': 'BA', 'ceara': 'CE',
+  'distrito federal': 'DF', 'espirito santo': 'ES', 'goias': 'GO', 'maranhao': 'MA',
+  'mato grosso': 'MT', 'mato grosso do sul': 'MS', 'minas gerais': 'MG', 'para': 'PA',
+  'paraiba': 'PB', 'parana': 'PR', 'pernambuco': 'PE', 'piaui': 'PI', 'rio de janeiro': 'RJ',
+  'rio grande do norte': 'RN', 'rio grande do sul': 'RS', 'rondonia': 'RO', 'roraima': 'RR',
+  'santa catarina': 'SC', 'sao paulo': 'SP', 'sergipe': 'SE', 'tocantins': 'TO'
+};
+const formatCepValue = (value) => {
+  const digits = String(value || '').replace(/\D/g, '');
+  return digits.length === 8 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : String(value || '').trim();
+};
+const normalizeBrState = (raw) => {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const iso = s.match(/^BR-([A-Za-z]{2})$/);
+  if (iso) return iso[1].toUpperCase();
+  if (s.length === 2) return s.toUpperCase();
+  const name = normalizePlaceKey(s);
+  return BR_STATE_BY_NAME[name] || '';
+};
+const geoDistanceMeters = (lat1, lon1, lat2, lon2) => {
+  const toRad = (d) => (Number(d) * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(Number(lat2) - Number(lat1));
+  const dLon = toRad(Number(lon2) - Number(lon1));
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+};
+const fetchJsonSafe = async (url, options = {}, timeoutMs = 15000) => {
+  try {
+    const res = await fetchComTimeout(url, options, timeoutMs);
+    if (!res.ok) return null;
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
+  }
+};
+const pickConsensus = (items, fallback = '') => {
+  const groups = new Map();
+  for (const item of items) {
+    const value = String(item?.value || '').trim();
+    if (!value) continue;
+    const k = normalizePlaceKey(value);
+    if (!k) continue;
+    const cur = groups.get(k) || { value, score: 0 };
+    cur.score += Number(item?.weight) || 0;
+    groups.set(k, cur);
+  }
+  let best = null;
+  for (const g of groups.values()) if (!best || g.score > best.score) best = g;
+  return best ? best.value : fallback;
+};
+const reverseGeocodeLocation = (lat, lon) => {
+  const key = `${Number(lat).toFixed(5)},${Number(lon).toFixed(5)}`;
+  if (reverseGeocodeCache.has(key)) return Promise.resolve(reverseGeocodeCache.get(key));
+  const run = geocodeQueue.then(async () => {
+    if (reverseGeocodeCache.has(key)) return reverseGeocodeCache.get(key);
+    const wait = Math.max(0, 1100 - (Date.now() - lastGeocodeAt));
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    lastGeocodeAt = Date.now();
+    const ua = 'DaggoERP/1.0 (cadastro de clientes; contato@dagogoquimica.com.br)';
+    const nomUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&addressdetails=1&zoom=18&accept-language=pt-BR`;
+    const phoUrl = `https://photon.komoot.io/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&limit=5`;
+    const bdcUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&localityLanguage=pt`;
+    const [nomData, phoData, bdcData] = await Promise.all([
+      fetchJsonSafe(nomUrl, { headers: { 'User-Agent': ua, 'Accept-Language': 'pt-BR,pt;q=0.9', 'Accept': 'application/json' } }, 15000),
+      fetchJsonSafe(phoUrl, { headers: { 'User-Agent': ua, 'Accept': 'application/json' } }, 15000),
+      fetchJsonSafe(bdcUrl, { headers: { 'Accept': 'application/json' } }, 10000)
+    ]);
+    if (!nomData && !phoData && !bdcData) {
+      throw new HttpError(502, 'Não foi possível consultar o serviço de endereços. Verifique a internet e tente novamente.');
+    }
+
+    // Nominatim: só aceita se o ponto retornado estiver perto das coordenadas do aparelho.
+    const nAddr = nomData?.address || {};
+    const nomLat = Number(nomData?.lat);
+    const nomLon = Number(nomData?.lon);
+    const nomDist = Number.isFinite(nomLat) && Number.isFinite(nomLon) ? geoDistanceMeters(lat, lon, nomLat, nomLon) : 0;
+    const nomOk = nomDist <= 3000;
+    const nomCity = String(nAddr.city || nAddr.town || nAddr.village || nAddr.municipality || nAddr.county || '').trim();
+    const nomStreet = nomOk ? String(nAddr.road || nAddr.pedestrian || nAddr.footway || nAddr.path || nAddr.cycleway || nAddr.service || '').trim() : '';
+    const nomHood = nomOk ? String(nAddr.suburb || nAddr.neighbourhood || nAddr.city_district || nAddr.borough || nAddr.quarter || nAddr.district || nAddr.hamlet || '').trim() : '';
+    const nomNumber = nomOk ? String(nAddr.house_number || '').trim() : '';
+    const nomCep = nomOk ? formatCepValue(nAddr.postcode || '') : '';
+    const nomState = normalizeBrState(nAddr['ISO3166-2-lvl4'] || nAddr.state_code || nAddr.state);
+
+    // Photon: escolhe a feição mais próxima das coordenadas do aparelho.
+    const phFeatures = Array.isArray(phoData?.features) ? phoData.features : [];
+    let phProps = null;
+    let phDist = Infinity;
+    for (const f of phFeatures) {
+      const c = Array.isArray(f?.geometry?.coordinates) ? f.geometry.coordinates : [];
+      const fLon = Number(c[0]);
+      const fLat = Number(c[1]);
+      const dist = Number.isFinite(fLat) && Number.isFinite(fLon) ? geoDistanceMeters(lat, lon, fLat, fLon) : Infinity;
+      if (dist > 3000) continue;
+      if (!phProps || dist < phDist) {
+        phProps = f?.properties || {};
+        phDist = dist;
+      }
+    }
+    const phOk = !!phProps;
+    const phCity = phOk ? String(phProps.city || phProps.town || phProps.village || phProps.municipality || '').trim() : '';
+    const phType = String(phProps?.type || '').toLowerCase();
+    const phName = phOk
+      ? String(phProps.street || ((phType === 'street' || phType === 'house' || phProps.osm_key === 'highway') ? (phProps.name || '') : '')).trim()
+      : '';
+    const phNumber = phOk ? String(phProps.housenumber || '').trim() : '';
+    const phCep = phOk ? formatCepValue(phProps.postcode || '') : '';
+    const phState = phOk ? normalizeBrState(phProps.state) : '';
+
+    // BigDataCloud: usado apenas para confirmar cidade/estado.
+    const bdcCity = String(bdcData?.city || bdcData?.locality || '').trim();
+    const bdcState = normalizeBrState(bdcData?.principalSubdivisionCode || bdcData?.principalSubdivision || '');
+    let bdcCep = formatCepValue(bdcData?.postcode || '');
+    if (bdcCep.replace(/\D/g, '').length !== 8) bdcCep = '';
+
+    const cidade = pickConsensus([
+      { value: nomCity, weight: nomCity ? (nomOk ? 3 : 1) : 0 },
+      { value: phCity, weight: phCity ? 2 : 0 },
+      { value: bdcCity, weight: bdcCity ? 1 : 0 }
+    ], nomCity || phCity || bdcCity);
+    let estado = pickConsensus([
+      { value: nomState, weight: nomState ? 3 : 0 },
+      { value: phState, weight: phState ? 2 : 0 },
+      { value: bdcState, weight: bdcState ? 1 : 0 }
+    ], nomState || phState || bdcState);
+    const cityKey = normalizePlaceKey(cidade);
+    const sameCity = (value) => !value || !cityKey || normalizePlaceKey(value) === cityKey;
+    const hoodValid = (value) => {
+      const t = String(value || '').trim();
+      if (!t) return false;
+      const k = normalizePlaceKey(t);
+      if (!k || k === 'brasil') return false;
+      if (cityKey && k === cityKey) return false;
+      if (estado && k === normalizePlaceKey(estado)) return false;
+      return true;
+    };
+
+    let endereco = '';
+    if (nomStreet && sameCity(nomCity)) endereco = nomStreet;
+    if (!endereco && phName && sameCity(phCity)) endereco = phName;
+    if (!endereco && !cidade) endereco = nomStreet || phName || '';
+    const numero = nomNumber || phNumber || '';
+
+    let bairro = '';
+    if (nomOk && sameCity(nomCity) && hoodValid(nomHood)) bairro = nomHood;
+    if (!bairro && phOk && sameCity(phCity)) {
+      for (const cand of [phProps.neighbourhood, phProps.locality, phProps.district, phProps.suburb]) {
+        if (hoodValid(cand)) { bairro = String(cand).trim(); break; }
+      }
+    }
+
+    let cep = '';
+    if (nomCep && sameCity(nomCity)) cep = nomCep;
+    if (!cep && phCep && sameCity(phCity)) cep = phCep;
+    if (!cep && bdcCep && (!bdcCity || sameCity(bdcCity))) cep = bdcCep;
+
+    // Valida o CEP no ViaCEP: descarta CEP que pertença a outra cidade.
+    let cepData = null;
+    let cepDigits = cep.replace(/\D/g, '');
+    if (cepDigits.length === 8) {
+      const v = await fetchJsonSafe(`https://viacep.com.br/ws/${cepDigits}/json/`, { headers: { 'Accept': 'application/json' } }, 10000);
+      if (v && !v.erro) {
+        const vCity = String(v.localidade || '').trim();
+        const vUf = normalizeBrState(v.uf);
+        if (cidade && vCity && !sameCity(vCity)) {
+          cep = '';
+        } else {
+          cepData = v;
+          cep = formatCepValue(v.cep || cepDigits);
+          if (!estado && vUf) estado = vUf;
+        }
+      }
+    }
+    if (!cidade && cepData?.localidade) {
+      // mantém a cidade vazia apenas se nenhuma fonte soube informar
+    }
+
+    // Sem CEP confiável: procura pelo endereço (rua + cidade + UF) no ViaCEP.
+    if (!cepData && endereco && cidade && estado.length === 2) {
+      const listUrl = `https://viacep.com.br/ws/${encodeURIComponent(estado)}/${encodeURIComponent(cidade)}/${encodeURIComponent(endereco)}/json/`;
+      const list = await fetchJsonSafe(listUrl, { headers: { 'Accept': 'application/json' } }, 12000);
+      if (Array.isArray(list) && list.length) {
+        const streetKey = normalizePlaceKey(endereco);
+        const exact = list.find((x) => normalizePlaceKey(x?.logradouro || '') === streetKey)
+          || list.find((x) => {
+            const k = normalizePlaceKey(x?.logradouro || '');
+            return k && (streetKey.includes(k) || k.includes(streetKey));
+          });
+        const hit = exact || (list.length === 1 ? list[0] : null);
+        if (hit && !hit.erro && hit.cep) {
+          cep = formatCepValue(hit.cep);
+          cepData = hit;
+        }
+      }
+    }
+
+    if (cepData) {
+      if (!bairro && cepData.bairro) bairro = String(cepData.bairro).trim();
+      if (!endereco && cepData.logradouro) endereco = String(cepData.logradouro).trim();
+    }
+
+    const result = {
+      ok: true,
+      lat: Number(lat),
+      lon: Number(lon),
+      cep,
+      endereco,
+      numero,
+      bairro: bairro || '',
+      cidade: cidade || String(cepData?.localidade || '').trim(),
+      estado: estado || normalizeBrState(cepData?.uf),
+      label: [endereco, numero, bairro, cidade || String(cepData?.localidade || '').trim(), estado || normalizeBrState(cepData?.uf), cep]
+        .filter(Boolean).join(', ')
+    };
+    reverseGeocodeCache.set(key, result);
+    if (reverseGeocodeCache.size > ROUTE_CACHE_LIMIT) reverseGeocodeCache.delete(reverseGeocodeCache.keys().next().value);
+    return result;
+  });
+  geocodeQueue = run.catch(() => {});
+  return run;
+};
+
+const stripCepFromQuery = (text) => String(text || '')
+  .replace(/[,\s]*\bCEP\s*\d{5}-?\d{3}\b/gi, ' ')
+  .replace(/[,\s]*\b\d{5}-?\d{3}\b(?=\s*(?:,|$))/gi, ' ')
+  .replace(/\s*,\s*/g, ', ')
+  .replace(/(?:,\s*){2,}/g, ', ')
+  .replace(/^[,\s]+|[,\s]+$/g, '')
+  .trim();
+
+const destinationQueryVariants = (destination, cityHint) => {
+  const variants = [];
+  const push = (value) => {
+    const text = String(value || '')
+      .replace(/\s*,\s*/g, ', ')
+      .replace(/(?:,\s*){2,}/g, ', ')
+      .replace(/^[,\s]+|[,\s]+$/g, '')
+      .trim();
+    if (!text) return;
+    const key = normalizePlaceKey(text);
+    if (!variants.some((v) => normalizePlaceKey(v) === key)) variants.push(text);
+  };
+  const full = String(destination || '').trim();
+  push(full);
+  const noCep = stripCepFromQuery(full);
+  push(noCep);
+  const hint = String(cityHint || '').trim();
+  if (hint) {
+    const segments = noCep.split(',').map((s) => s.trim()).filter(Boolean);
+    const street = segments[0] || '';
+    const second = segments[1] || '';
+    const hasNumber = /^\d+[A-Za-z]?$/.test(second) || /^s\/?n$/i.test(second) || /^\d+\s/.test(second);
+    if (street && hasNumber) push(`${street}, ${second}, ${hint}`);
+    if (street) push(`${street}, ${hint}`);
+  }
+  return variants;
+};
+
 const resolveDestinationPlace = async (destination, cityHint) => {
-  const place = await geocodePlace(withBrasil(destination));
-  if (place) return { place, approximate: false };
+  // Tenta primeiro o endereço completo (com número, bairro e CEP); se o buscador não
+  // reconhecer o formato completo, simplifica a consulta mantendo rua + número + cidade.
+  for (const variant of destinationQueryVariants(destination, cityHint)) {
+    const place = await geocodePlace(withBrasil(variant), { cityHint });
+    if (place) return { place, approximate: false };
+  }
   if (!cityHint) return null;
-  const cityPlace = await geocodePlace(withBrasil(cityHint));
+  const cityPlace = await geocodePlace(withBrasil(cityHint), { cityHint });
   return cityPlace ? { place: cityPlace, approximate: true } : null;
 };
 
@@ -374,10 +702,144 @@ const normalizeDriverStatus = (value) => {
   return 'preparando';
 };
 
-const deliveryDestinationText = (d) => [d?.address, d?.city]
-  .map((x) => String(x || '').trim())
-  .filter(Boolean)
-  .join(', ');
+const onlyDigits = (value) => String(value ?? '').replace(/\D/g, '');
+const firstFilled = (...values) => {
+  for (const value of values) {
+    const s = String(value ?? '').trim();
+    if (s) return s;
+  }
+  return '';
+};
+const formatCep = (value) => {
+  const raw = String(value ?? '').trim();
+  const digits = onlyDigits(raw);
+  return digits.length === 8 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : raw;
+};
+const deliveryDestinationText = (d) => {
+  const parts = [d?.address, d?.city]
+    .map((x) => String(x || '').trim())
+    .filter(Boolean);
+  const cep = formatCep(firstFilled(d?.cep));
+  const cepDigits = onlyDigits(cep);
+  if (cep && cepDigits.length === 8 && !parts.some((p) => onlyDigits(p).includes(cepDigits))) {
+    parts.push(`CEP ${cep}`);
+  }
+  return parts.join(', ');
+};
+const streetFromAddress = (value) => {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  return raw.split(',')[0].trim() || raw;
+};
+// Endereço enxuto para o link do Google Maps: o Google costuma não reconhecer
+// número, complemento e bairro de ruas recém-cadastradas, mas localiza bem
+// logradouro + cidade/UF + CEP.
+const googleAddressText = (d) => {
+  const street = firstFilled(d?.street) || streetFromAddress(d?.address);
+  const city = String(d?.city || '').trim();
+  let cep = formatCep(firstFilled(d?.cep));
+  if (!cep) {
+    const match = `${d?.address || ''} ${city}`.match(/\b\d{5}-?\d{3}\b/);
+    if (match) cep = formatCep(match[0]);
+  }
+  if (!street) return deliveryDestinationText(d);
+  const parts = [street, city].filter(Boolean);
+  const cepDigits = onlyDigits(cep);
+  if (cep && cepDigits.length === 8) parts.push(cep);
+  return parts.join(', ');
+};
+
+const cityWithUf = (city, uf) => {
+  const c = String(city || '').trim();
+  const u = String(uf || '').trim().toUpperCase();
+  if (!c) return u;
+  if (!u) return c;
+  const tail = c.split(/[\s,\-/]+/).filter(Boolean).pop() || '';
+  return tail.toUpperCase() === u ? c : `${c} - ${u}`;
+};
+
+const deliveryNameKey = (v) => String(v ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+const addressKey = (v) => deliveryNameKey(v).replace(/[^a-z0-9]+/g, ' ').trim();
+const customerAddressParts = (c) => {
+  const list = Array.isArray(c?.enderecos) ? c.enderecos : [];
+  const nested = list.find((e) => e && (e.endereco || e.logradouro || e.cep || e.numero || e.bairro || e.cidade)) || list[0] || {};
+  return {
+    street: firstFilled(c?.endereco, c?.logradouro, nested.endereco, nested.logradouro, c?.address),
+    number: firstFilled(c?.numero, c?.nmero, nested.numero, nested.nmero),
+    complement: firstFilled(c?.complemento, nested.complemento),
+    neighborhood: firstFilled(c?.bairro, nested.bairro),
+    city: firstFilled(c?.cidade, c?.city, nested.cidade, nested.city),
+    state: firstFilled(c?.estado, c?.uf, nested.estado, nested.uf),
+    cep: formatCep(firstFilled(c?.cep, nested.cep))
+  };
+};
+const customerStreetText = (partsOrCustomer) => {
+  const p = partsOrCustomer && Object.prototype.hasOwnProperty.call(partsOrCustomer, 'street')
+    ? partsOrCustomer
+    : customerAddressParts(partsOrCustomer);
+  const line = [p.street, p.number].map((x) => String(x || '').trim()).filter(Boolean).join(', ');
+  return [line, p.complement, p.neighborhood].map((x) => String(x || '').trim()).filter(Boolean).join(', ');
+};
+const customerAddressText = (c) => customerStreetText(customerAddressParts(c));
+const findDeliveryCustomer = (delivery, customers) => {
+  const list = Array.isArray(customers) ? customers : [];
+  const phone = digitsOnly(delivery?.phone || '');
+  const name = deliveryNameKey(delivery?.customer || delivery?.customerName || '');
+  if (phone) {
+    const byPhone = list.find((c) => digitsOnly(c?.telefone || c?.phone || '') === phone);
+    if (byPhone) return byPhone;
+  }
+  if (name) {
+    const byName = list.find((c) => deliveryNameKey(c?.nome || c?.name || '') === name);
+    if (byName) return byName;
+  }
+  return null;
+};
+const enrichDelivery = (delivery, customers) => {
+  const d = delivery && typeof delivery === 'object' ? { ...delivery } : {};
+  const found = findDeliveryCustomer(d, customers);
+  const name = String(d.customer || d.customerName || found?.nome || found?.name || 'Cliente').trim() || 'Cliente';
+  const custParts = found ? customerAddressParts(found) : null;
+  const custStreet = custParts ? customerStreetText(custParts) : '';
+  const ownAddress = String(d.address || '').trim();
+  let address = ownAddress;
+  let usedCustomerAddress = false;
+  if (custStreet) {
+    const ownKey = addressKey(ownAddress);
+    const custKey = addressKey(custStreet);
+    if (!ownKey || !custKey || ownKey === custKey || custKey.includes(ownKey) || (custParts.number && ownKey.includes(custKey))) {
+      address = custStreet;
+      usedCustomerAddress = true;
+    }
+  }
+  if (!address && custStreet) address = custStreet;
+  const baseCity = firstFilled(d.city, found?.cidade, found?.city, custParts?.city);
+  const uf = firstFilled(found?.estado, found?.uf, custParts?.state);
+  const city = cityWithUf(baseCity, uf);
+  const phone = String(d.phone || '').trim() || String(found?.telefone || found?.phone || '').trim();
+  d.customer = name;
+  d.customerName = name;
+  if (address) d.address = address;
+  if (city) d.city = city;
+  if (phone) d.phone = phone;
+  if (usedCustomerAddress && custParts) {
+    if (custParts.neighborhood) d.neighborhood = custParts.neighborhood;
+    if (custParts.number) d.number = custParts.number;
+    if (custParts.complement) d.complement = custParts.complement;
+    if (custParts.cep) d.cep = custParts.cep;
+  } else {
+    const ownCep = formatCep(firstFilled(d.cep));
+    if (ownCep) d.cep = ownCep;
+  }
+  const street = usedCustomerAddress && custParts
+    ? custParts.street
+    : streetFromAddress(address);
+  if (street) d.street = street;
+  return d;
+};
+const enrichDeliveries = (deliveries, customers) => (Array.isArray(deliveries) ? deliveries : [])
+  .filter((d) => d && typeof d === 'object' && d.id)
+  .map((d) => enrichDelivery(d, customers));
 
 const driverIdentity = (d) => ({ id: String(d?.id || ''), name: String(d?.name || '').trim() });
 
@@ -450,15 +912,36 @@ const authorizePdv = async (req) => {
   return { role: 'admin', seller: null };
 };
 
+// Produtos marcados como "Estoque de produção" ficam somente no ERP (não aparecem no PDV).
+const productionStockKeys = (erp) => {
+  const codes = new Set();
+  const names = new Set();
+  for (const p of (Array.isArray(erp?.products) ? erp.products : [])) {
+    if (!p || p.productionStock !== true) continue;
+    const code = String(p.code || '').trim().toLowerCase();
+    const name = String(p.name || '').trim().toLowerCase();
+    if (code) codes.add(code);
+    if (name) names.add(name);
+  }
+  return { codes, names };
+};
+const isProductionStockProduct = (product, keys) => {
+  if (!product || !keys) return false;
+  const code = String(product.code || '').trim().toLowerCase();
+  const name = String(product.name || '').trim().toLowerCase();
+  return Boolean((code && keys.codes.has(code)) || (name && keys.names.has(name)));
+};
+
 const sellerPdvErp = (erp, seller) => {
   const activeList = (list) => (Array.isArray(list) ? list : []).filter((x) => x && x.active !== false);
+  const prodKeys = productionStockKeys(erp);
   return {
     settings: { storeName: String(erp?.settings?.storeName || erp?.generalConfig?.companyName || 'Daggo Química') },
     groups: activeList(erp.groups),
     // Tabelas por margem dependem do custo do ERP; não expomos custo ao vendedor.
     priceTables: activeList(erp.priceTables).filter((t) => String(t.calcType || '') !== 'margem'),
     sellers: [seller],
-    products: activeList(erp.products).map((p) => ({ ...p, cost: 0 })),
+    products: activeList(erp.products).filter((p) => !isProductionStockProduct(p, prodKeys)).map((p) => ({ ...p, cost: 0 })),
     brands: activeList(erp.brands),
     productUnits: activeList(erp.productUnits)
   };
@@ -531,10 +1014,11 @@ const assistantSnapshot = async (auth) => {
   }
   if (auth.role === 'seller') {
     const catalog = await getProducts(PDV_CATALOG);
+    const prodKeys = productionStockKeys(erp);
     return {
       ...base,
       minhasVendasHoje: { quantidade: mineSales.length, total: sum(mineSales) },
-      catalogo: { produtosAtivos: (Array.isArray(catalog) ? catalog : []).filter((p) => p.active !== false).length },
+      catalogo: { produtosAtivos: (Array.isArray(catalog) ? catalog : []).filter((p) => p.active !== false && !isProductionStockProduct(p, prodKeys)).length },
       grupos: (Array.isArray(erp.groups) ? erp.groups : []).filter((g) => g.active !== false).map((g) => g.name).slice(0, 12)
     };
   }
@@ -560,6 +1044,7 @@ const assistantSnapshot = async (auth) => {
   }
   const customers = await getCustomers();
   const catalog = await getProducts(PDV_CATALOG);
+  const catalogProdKeys = productionStockKeys(erp);
   const recentSales = [...allSales].sort((a,b)=>String(b.criadoEm||'').localeCompare(String(a.criadoEm||''))).slice(0,5).map((s)=>({
     cliente: String(s.cliente?.nome || s.customer || 'Venda balcão'),
     total: Number(s.total) || 0,
@@ -581,7 +1066,7 @@ const assistantSnapshot = async (auth) => {
     documentosFiscais: { total: docs.length, pendentes: docs.filter((d) => d.status === 'pendente').length },
     cadastros: {
       clientes: (Array.isArray(customers) ? customers : []).length,
-      produtosCatalogo: (Array.isArray(catalog) ? catalog : []).filter((p)=>p.active!==false).length,
+      produtosCatalogo: (Array.isArray(catalog) ? catalog : []).filter((p)=>p.active!==false && !isProductionStockProduct(p, catalogProdKeys)).length,
       produtosErp: products.length,
       produtosAtivos: activeProducts.length,
       fornecedores: suppliers.length,
@@ -862,16 +1347,20 @@ const driverSaleSummary = (sale) => {
 const driverDeliveryView = (delivery, sale, docs) => ({
   id: String(delivery.id || ''),
   saleId: String(delivery.saleId || ''),
-  customer: String(delivery.customer || '').trim() || 'Cliente',
+  customer: String(delivery.customer || delivery.customerName || '').trim() || 'Cliente',
   phone: String(delivery.phone || '').trim(),
   address: String(delivery.address || '').trim(),
+  street: String(delivery.street || '').trim(),
   city: String(delivery.city || '').trim(),
+  cep: String(delivery.cep || '').trim(),
+  neighborhood: String(delivery.neighborhood || '').trim(),
   note: String(delivery.note || '').trim(),
   status: normalizeDriverStatus(delivery.status),
   createdAt: String(delivery.createdAt || ''),
   startedAt: String(delivery.startedAt || ''),
   deliveredAt: String(delivery.deliveredAt || ''),
   destination: deliveryDestinationText(delivery),
+  googleAddress: googleAddressText(delivery),
   sale: driverSaleSummary(sale),
   fiscalDocs: (Array.isArray(docs) ? docs : []).map((doc) => ({
     id: String(doc.id || ''),
@@ -886,7 +1375,7 @@ const driverDeliveryView = (delivery, sale, docs) => ({
 });
 
 const buildDriverData = async () => {
-  const [erp, sales] = await Promise.all([getErp(), getSales()]);
+  const [erp, sales, customers] = await Promise.all([getErp(), getSales(), getCustomers()]);
   const salesById = new Map((Array.isArray(sales) ? sales : []).map((s) => [String(s?.id || ''), s]));
   const docsBySale = new Map();
   for (const doc of (Array.isArray(erp.fiscalDocs) ? erp.fiscalDocs : [])) {
@@ -895,8 +1384,8 @@ const buildDriverData = async () => {
     if (!docsBySale.has(key)) docsBySale.set(key, []);
     docsBySale.get(key).push(doc);
   }
-  const deliveries = (Array.isArray(erp.deliveries) ? erp.deliveries : [])
-    .filter((d) => d && typeof d === 'object' && d.id)
+  const deliveries = enrichDeliveries(erp.deliveries, customers)
+    .filter((d) => normalizeDriverStatus(d.status) !== 'finalizada')
     .map((d) => {
       const saleId = String(d.saleId || '');
       return driverDeliveryView(d, salesById.get(saleId), docsBySale.get(saleId) || []);
@@ -966,7 +1455,8 @@ const optimizeDeliveryRoute = async (rawIds) => {
   if (!origin) {
     throw new HttpError(400, 'Endereço da fábrica não configurado. Informe-o em Configurações → Configurações gerais do ERP.');
   }
-  const deliveries = (Array.isArray(erp.deliveries) ? erp.deliveries : []).filter((d) => d && d.id);
+  const customers = await getCustomers();
+  const deliveries = enrichDeliveries(erp.deliveries, customers);
   const ids = [...new Set((Array.isArray(rawIds) ? rawIds : []).map((x) => String(x || '').trim()).filter(Boolean))];
   if (ids.length > 25) throw new HttpError(400, 'Selecione no máximo 25 entregas por rota.');
 
@@ -1015,7 +1505,9 @@ const optimizeDeliveryRoute = async (rawIds) => {
       deliveryId: d.id,
       customer: String(d.customer || '').trim() || 'Cliente',
       address: destination,
+      googleAddress: googleAddressText(d),
       city: String(d.city || '').trim(),
+      cep: String(d.cep || '').trim(),
       phone: String(d.phone || '').trim(),
       status,
       lat: match.place.lat,
@@ -1085,7 +1577,9 @@ const optimizeDeliveryRoute = async (rawIds) => {
     deliveryId: stop.deliveryId,
     customer: stop.customer,
     address: stop.address,
+    googleAddress: stop.googleAddress,
     city: stop.city,
+    cep: stop.cep,
     phone: stop.phone,
     status: stop.status,
     lat: stop.lat,
@@ -1117,8 +1611,9 @@ const driverDeliveryRoute = async (deliveryId) => {
   const id = String(deliveryId || '').trim();
   if (!id) throw new HttpError(400, 'Informe a entrega para calcular a rota.');
   const erp = await getErp();
-  const delivery = (Array.isArray(erp.deliveries) ? erp.deliveries : []).find((d) => d && d.id === id);
-  if (!delivery) throw new HttpError(404, 'Entrega não encontrada. Atualize a lista.');
+  const rawDelivery = (Array.isArray(erp.deliveries) ? erp.deliveries : []).find((d) => d && d.id === id);
+  if (!rawDelivery) throw new HttpError(404, 'Entrega não encontrada. Atualize a lista.');
+  const delivery = enrichDelivery(rawDelivery, await getCustomers());
   const origin = String(erp.generalConfig?.factoryAddress || '').trim();
   if (!origin) throw new HttpError(400, 'Endereço da fábrica não configurado. Informe-o em Configurações → Configurações gerais do ERP.');
   const destination = deliveryDestinationText(delivery);
@@ -1128,6 +1623,7 @@ const driverDeliveryRoute = async (deliveryId) => {
   if (!String(delivery.address || '').trim()) {
     out.destination = { ...out.destination, approximate: true };
   }
+  out.destination = { ...out.destination, googleAddress: googleAddressText(delivery) };
   return out;
 };
 
@@ -1203,6 +1699,10 @@ const updateDriverDeliveryStatus = (id, action, { clientActionId = '', createdAt
     rec.status = 'preparando';
     rec.startedAt = '';
     rec.deliveredAt = '';
+  }
+  if (driver && (driver.name || driver.id)) {
+    rec.driverId = String(driver.id || rec.driverId || '').trim();
+    rec.driverName = String(driver.name || rec.driverName || rec.driver || '').trim();
   }
   list[idx] = rec;
   erp.deliveries = list;
@@ -1421,10 +1921,71 @@ const upsertCustomer = async (profile, source = 'pedido') => {
     await saveCustomers(customers);
     return customers[index];
   }
-  const created = { ...clean, origem: source, criadoEm: now, atualizadoEm: now };
+  const created = { ...clean, situacao: 'Pendente', origem: source, criadoEm: now, atualizadoEm: now };
   customers.push(created);
   await saveCustomers(customers);
   return created;
+};
+
+const normalizeCustomerStatus = (value, fallback = 'Ativo') => {
+  const v = String(value ?? '').trim().toLowerCase();
+  if (!v) return fallback;
+  if (['pendente', 'pending'].includes(v)) return 'Pendente';
+  if (['inativo', 'inactive'].includes(v)) return 'Inativo';
+  if (['ativo', 'ativa', 'active'].includes(v)) return 'Ativo';
+  return fallback;
+};
+
+const isValidCpf = (value) => {
+  const d = digitsOnly(value);
+  if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false;
+  let sum = 0;
+  for (let i = 0; i < 9; i++) sum += Number(d[i]) * (10 - i);
+  let dv1 = (sum * 10) % 11;
+  if (dv1 === 10) dv1 = 0;
+  if (dv1 !== Number(d[9])) return false;
+  sum = 0;
+  for (let i = 0; i < 10; i++) sum += Number(d[i]) * (11 - i);
+  let dv2 = (sum * 10) % 11;
+  if (dv2 === 10) dv2 = 0;
+  return dv2 === Number(d[10]);
+};
+
+const isValidCnpj = (value) => {
+  const d = digitsOnly(value);
+  if (d.length !== 14 || /^(\d)\1{13}$/.test(d)) return false;
+  const calc = (len) => {
+    const weights = len === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    let sum = 0;
+    for (let i = 0; i < len; i++) sum += Number(d[i]) * weights[i];
+    const rest = sum % 11;
+    return rest < 2 ? 0 : 11 - rest;
+  };
+  return calc(12) === Number(d[12]) && calc(13) === Number(d[13]);
+};
+
+const validateCustomerDocument = (value) => {
+  const doc = digitsOnly(value);
+  if (doc.length === 11) return { type: 'CPF', digits: doc, valid: isValidCpf(doc) };
+  if (doc.length === 14) return { type: 'CNPJ', digits: doc, valid: isValidCnpj(doc) };
+  return { type: doc ? 'Documento' : '', digits: doc, valid: false };
+};
+
+const sanitizeCreditCheck = (value) => {
+  if (!value || typeof value !== 'object') return null;
+  const statusRaw = String(value.status || '').trim().toLowerCase();
+  const status = statusRaw === 'ok' ? 'ok' : (statusRaw === 'restricao' ? 'restricao' : (statusRaw || 'ok'));
+  return {
+    status,
+    provedor: String(value.provedor || '').trim().slice(0, 80),
+    modo: String(value.modo || '').trim().slice(0, 20) || 'interno',
+    resumo: String(value.resumo || '').trim().slice(0, 600),
+    restricoes: Array.isArray(value.restricoes)
+      ? value.restricoes.slice(0, 30).map((x) => String(x ?? '').trim().slice(0, 300)).filter(Boolean)
+      : [],
+    documento: digitsOnly(value.documento || '').slice(0, 20),
+    consultadoEm: String(value.consultadoEm || '').trim().slice(0, 40)
+  };
 };
 
 const normalizeCustomerRecord = (raw = {}, existing = null) => {
@@ -1432,31 +1993,35 @@ const normalizeCustomerRecord = (raw = {}, existing = null) => {
   const nome = cleanText(raw?.nome ?? existing?.nome ?? '', 120, 'Nome');
   const email = cleanText(raw?.email ?? existing?.email ?? '', 160, 'E-mail').toLowerCase();
   const telefone = cleanText(raw?.telefone ?? existing?.telefone ?? '', 40, 'Telefone');
-  const endereco = cleanText(raw?.endereco ?? existing?.endereco ?? '', 200, 'Endere?o');
   const cidade = cleanText(raw?.cidade ?? existing?.cidade ?? '', 100, 'Cidade');
   const cpfCnpj = digitsOnly(raw?.cpfCnpj ?? existing?.cpfCnpj ?? '');
-  const observacao = cleanText(raw?.observacao ?? existing?.observacao ?? '', 500, 'Observa??o');
-  const classificacao = cleanText(raw?.classificacao ?? existing?.classificacao ?? '', 80, 'Classifica??o');
+  const observacao = cleanText(raw?.observacao ?? raw?.['observação'] ?? existing?.observacao ?? existing?.['observação'] ?? '', 500, 'Observação');
+  const classificacao = cleanText(raw?.classificacao ?? existing?.classificacao ?? '', 80, 'Classificação');
   const limiteCreditRaw = Number(raw?.limiteCredito ?? existing?.limiteCredito ?? 0);
   const limiteCredito = Number.isFinite(limiteCreditRaw) ? Math.max(0, Math.round(limiteCreditRaw * 100) / 100) : 0;
   const toleranciaRaw = Number(raw?.toleranciaDias ?? existing?.toleranciaDias ?? 0);
   const toleranciaDias = Number.isFinite(toleranciaRaw) ? Math.max(0, Math.round(toleranciaRaw)) : 0;
   const bloqueado = raw?.bloqueado !== undefined ? raw.bloqueado === true || raw.bloqueado === 'true' || raw.bloqueado === '1' : Boolean(existing?.bloqueado);
   if (nome.length < 2) throw new HttpError(400, 'Informe o nome do cliente.');
-  if (email && !EMAIL_PATTERN.test(email)) throw new HttpError(400, 'Informe um e-mail v?lido.');
-  if (cpfCnpj && ![11, 14].includes(cpfCnpj.length)) throw new HttpError(400, 'Informe um CPF ou CNPJ v?lido.');
+  if (email && !EMAIL_PATTERN.test(email)) throw new HttpError(400, 'Informe um e-mail válido.');
+  if (cpfCnpj && ![11, 14].includes(cpfCnpj.length)) throw new HttpError(400, 'Informe um CPF ou CNPJ válido.');
 
   // Campos extras (cadastro completo estilo Velo)
-  const codigo = cleanText(raw?.codigo ?? existing?.codigo ?? '', 40, 'C?digo');
-  const tipoCliente = cleanText(raw?.tipoCliente ?? existing?.tipoCliente ?? 'Pessoa f?sica', 30, 'Tipo de cliente');
+  const codigo = cleanText(raw?.codigo ?? raw?.cdigo ?? existing?.codigo ?? existing?.cdigo ?? '', 40, 'Código');
+  const tipoCliente = cleanText(raw?.tipoCliente ?? existing?.tipoCliente ?? 'Pessoa física', 30, 'Tipo de cliente');
   const apelido = cleanText(raw?.apelido ?? existing?.apelido ?? '', 120, 'Apelido');
   const dataNascimento = cleanText(raw?.dataNascimento ?? existing?.dataNascimento ?? '', 20, 'Data de nascimento');
   const rg = cleanText(raw?.rg ?? existing?.rg ?? '', 30, 'RG');
-  const inscricaoEstadual = cleanText(raw?.inscricaoEstadual ?? existing?.inscricaoEstadual ?? '', 40, 'Inscri??o estadual');
+  const inscricaoEstadual = cleanText(raw?.inscricaoEstadual ?? existing?.inscricaoEstadual ?? '', 40, 'Inscrição estadual');
   const tipoTel = cleanText(raw?.tipoTel ?? existing?.tipoTel ?? 'Celular', 30, 'Tipo tel.');
   const contato = cleanText(raw?.contato ?? existing?.contato ?? '', 120, 'Contato');
-  const situacao = (raw?.situacao ?? existing?.situacao ?? 'Ativo') === 'Inativo' ? 'Inativo' : 'Ativo';
-  const tabelaPreco = cleanText(raw?.tabelaPreco ?? existing?.tabelaPreco ?? '', 80, 'Tabela de pre?os');
+  const situacao = normalizeCustomerStatus(
+    raw?.situacao ?? existing?.situacao,
+    existing ? normalizeCustomerStatus(existing?.situacao, 'Ativo') : 'Pendente'
+  );
+  const consultaCredito = sanitizeCreditCheck(raw?.consultaCredito ?? existing?.consultaCredito ?? null);
+  const ativadoEm = cleanText(raw?.ativadoEm ?? existing?.ativadoEm ?? '', 40, 'Ativado em');
+  const tabelaPreco = cleanText(raw?.tabelaPreco ?? existing?.tabelaPreco ?? '', 80, 'Tabela de preços');
   const saldoRaw = Number(raw?.saldo ?? existing?.saldo ?? 0);
   const saldo = Number.isFinite(saldoRaw) ? Math.round(saldoRaw * 100) / 100 : 0;
   const cleanList = (val, prev, maxItems, mapFn) => {
@@ -1466,13 +2031,13 @@ const normalizeCustomerRecord = (raw = {}, existing = null) => {
   const enderecos = cleanList(raw?.enderecos, existing?.enderecos, 20, (e) => {
     const o = {
       cep: cleanText(e?.cep, 15, 'CEP'), estado: cleanText(e?.estado, 40, 'Estado'), cidade: cleanText(e?.cidade, 100, 'Cidade'),
-      endereco: cleanText(e?.endereco, 200, 'Endere?o'), numero: cleanText(e?.numero, 20, 'N?mero'),
-      complemento: cleanText(e?.complemento, 120, 'Complemento'), bairro: cleanText(e?.bairro, 100, 'Bairro'), referencia: cleanText(e?.referencia, 200, 'Refer?ncia')
+      endereco: cleanText(e?.endereco ?? e?.logradouro ?? '', 200, 'Endereço'), numero: cleanText(e?.numero ?? e?.nmero ?? '', 20, 'Número'),
+      complemento: cleanText(e?.complemento, 120, 'Complemento'), bairro: cleanText(e?.bairro, 100, 'Bairro'), referencia: cleanText(e?.referencia, 200, 'Referência')
     };
     return (o.cep || o.endereco || o.cidade || o.bairro || o.numero) ? o : null;
   });
   const telefones = cleanList(raw?.telefones, existing?.telefones, 20, (t) => {
-    const o = { tipo: cleanText(t?.tipo, 30, 'Tipo tel.'), numero: cleanText(t?.numero, 40, 'Telefone'), contato: cleanText(t?.contato, 120, 'Contato') };
+    const o = { tipo: cleanText(t?.tipo, 30, 'Tipo tel.'), numero: cleanText(t?.numero ?? t?.nmero ?? '', 40, 'Telefone'), contato: cleanText(t?.contato, 120, 'Contato') };
     return (o.numero || o.contato) ? o : null;
   });
   const emails = cleanList(raw?.emails, existing?.emails, 20, (e) => {
@@ -1480,9 +2045,18 @@ const normalizeCustomerRecord = (raw = {}, existing = null) => {
     return (o.email || o.contato) ? o : null;
   });
   const anotacoes = cleanList(raw?.anotacoes, existing?.anotacoes, 100, (a) => {
-    const o = { texto: cleanText(a?.texto, 1000, 'Anota??o'), data: cleanText(a?.data, 40, 'Data'), incluirNfe: !!a?.incluirNfe };
+    const o = { texto: cleanText(a?.texto, 1000, 'Anotação'), data: cleanText(a?.data, 40, 'Data'), incluirNfe: !!a?.incluirNfe };
     return o.texto ? o : null;
   });
+  // Endereço também fica espelhado em campos simples (usados pelo formulário e pelas entregas)
+  const e0 = enderecos[0] || {};
+  const endereco = cleanText(raw?.endereco ?? raw?.logradouro ?? e0.endereco ?? existing?.endereco ?? '', 200, 'Endereço');
+  const cep = cleanText(raw?.cep ?? e0.cep ?? existing?.cep ?? '', 15, 'CEP');
+  const estado = cleanText(raw?.estado ?? e0.estado ?? existing?.estado ?? '', 40, 'Estado');
+  const numero = cleanText(raw?.numero ?? raw?.nmero ?? e0.numero ?? existing?.numero ?? existing?.nmero ?? '', 20, 'Número');
+  const complemento = cleanText(raw?.complemento ?? e0.complemento ?? existing?.complemento ?? '', 120, 'Complemento');
+  const bairro = cleanText(raw?.bairro ?? e0.bairro ?? existing?.bairro ?? '', 100, 'Bairro');
+  const referencia = cleanText(raw?.referencia ?? e0.referencia ?? existing?.referencia ?? '', 200, 'Referência');
   const fornecedorProduto = !!(raw?.fornecedorProduto ?? existing?.fornecedorProduto);
   const fornecedorServico = !!(raw?.fornecedorServico ?? existing?.fornecedorServico);
   const fornecedorTransporte = !!(raw?.fornecedorTransporte ?? existing?.fornecedorTransporte);
@@ -1490,11 +2064,13 @@ const normalizeCustomerRecord = (raw = {}, existing = null) => {
 
   return {
     nome, email, telefone, cpfCnpj, endereco, cidade, observacao,
+    cep, estado, numero, complemento, bairro, referencia,
     classificacao, limiteCredito, toleranciaDias, bloqueado,
     origem: cleanText(raw?.origem ?? existing?.origem ?? 'pdv', 40, 'Origem') || 'pdv',
     criadoEm: existing?.criadoEm || now,
     atualizadoEm: now,
     codigo, tipoCliente, apelido, dataNascimento, rg, inscricaoEstadual, tipoTel, contato, situacao,
+    consultaCredito, ativadoEm,
     tabelaPreco, saldo, enderecos, telefones, emails, anotacoes,
     fornecedorProduto, fornecedorServico, fornecedorTransporte, funcionario
   };
@@ -1530,7 +2106,7 @@ const handleCreateCustomer = async (body) => {
       toleranciaDias: Math.max(0, Math.round(Number(raw?.toleranciaDias) || 0)),
       bloqueado: raw?.bloqueado === true || raw?.bloqueado === 'true' || raw?.bloqueado === '1'
     };
-    const customer = { ...profile, ...extra, origem: cleanText(raw?.origem, 40, 'Origem') || 'cadastro', criadoEm: now, atualizadoEm: now, observacao: cleanText(raw?.observacao, 500, 'Observação') };
+    const customer = { ...profile, ...extra, situacao: 'Pendente', origem: cleanText(raw?.origem, 40, 'Origem') || 'cadastro', criadoEm: now, atualizadoEm: now, observacao: cleanText(raw?.observacao, 500, 'Observação') };
     customers.push(customer);
     await saveCustomers(customers);
     return { customer, created: true };
@@ -1554,7 +2130,7 @@ const handleCreateCustomer = async (body) => {
     await saveCustomers(customers);
     return { customer: updated, created: false };
   }
-  const customer = { nome, email, telefone, cpfCnpj: '', endereco: '', cidade: '', observacao: cleanText(raw?.observacao, 500, 'Observação'), classificacao: cleanText(raw?.classificacao, 80, 'Classificação'), limiteCredito: Math.max(0, Number(raw?.limiteCredito) || 0), toleranciaDias: Math.max(0, Math.round(Number(raw?.toleranciaDias) || 0)), bloqueado: raw?.bloqueado === true, origem: cleanText(raw?.origem, 40, 'Origem') || 'pdv', criadoEm: now, atualizadoEm: now };
+  const customer = { nome, email, telefone, cpfCnpj: '', endereco: '', cidade: '', observacao: cleanText(raw?.observacao, 500, 'Observação'), classificacao: cleanText(raw?.classificacao, 80, 'Classificação'), limiteCredito: Math.max(0, Number(raw?.limiteCredito) || 0), toleranciaDias: Math.max(0, Math.round(Number(raw?.toleranciaDias) || 0)), bloqueado: raw?.bloqueado === true, situacao: 'Pendente', origem: cleanText(raw?.origem, 40, 'Origem') || 'pdv', criadoEm: now, atualizadoEm: now };
   customers.push(customer);
   await saveCustomers(customers);
   return { customer, created: true };
@@ -1566,32 +2142,455 @@ const handleUpsertCustomerAdmin = async (body) => {
   const idEmail = cleanText(raw?.email, 160, 'E-mail').toLowerCase();
   const idPhone = digitsOnly(raw?.telefone);
   const idOriginalEmail = cleanText(raw?.originalEmail, 160, 'E-mail original').toLowerCase();
+  const idOriginalPhone = digitsOnly(raw?.originalTelefone || '');
+  const idOriginalName = cleanText(raw?.originalNome || '', 120, 'Nome original').trim().toLowerCase();
   let index = -1;
   if (idOriginalEmail) index = customers.findIndex((c) => c.email === idOriginalEmail);
   if (index < 0 && idEmail) index = customers.findIndex((c) => c.email === idEmail);
+  if (index < 0 && idOriginalPhone) {
+    index = customers.findIndex((c) => digitsOnly(c.telefone) === idOriginalPhone && (!idOriginalName || String(c.nome || '').trim().toLowerCase() === idOriginalName));
+    if (index < 0) index = customers.findIndex((c) => digitsOnly(c.telefone) === idOriginalPhone);
+  }
+  if (index < 0 && idOriginalName) index = customers.findIndex((c) => String(c.nome || '').trim().toLowerCase() === idOriginalName);
   if (index < 0 && idPhone && String(raw?.nome || '').trim()) index = customers.findIndex((c) => digitsOnly(c.telefone) === idPhone && String(c.nome||'').trim().toLowerCase() === String(raw.nome).trim().toLowerCase());
   const existing = index >= 0 ? customers[index] : null;
-  const record = normalizeCustomerRecord(raw, existing);
+  const rawForNormalize = raw && typeof raw === 'object' ? { ...raw } : {};
+  // O PDV só cria clientes novos: se o cadastro já existir, não rebaixa um cliente ativo para Pendente.
+  // Edições feitas pelo formulário do ERP enviam os campos "original*" e podem alterar a situação livremente.
+  const isErpEditForm = Boolean(idOriginalEmail || idOriginalPhone || idOriginalName);
+  if (existing && !isErpEditForm && String(raw?.origem || '').trim().toLowerCase() === 'pdv' && normalizeCustomerStatus(raw?.situacao, '') === 'Pendente') {
+    rawForNormalize.situacao = normalizeCustomerStatus(existing?.situacao, 'Ativo');
+  }
+  const record = normalizeCustomerRecord(rawForNormalize, existing);
   if (index >= 0) customers[index] = { ...customers[index], ...record };
   else customers.push(record);
   await saveCustomers(customers);
   return { ok: true, customer: record, created: !existing };
 };
 
-const handleGetCustomers = async () => {
+const findCustomerIndexForAction = (customers, raw = {}) => {
+  const list = Array.isArray(customers) ? customers : [];
+  const key = cleanText(raw?.key ?? raw?.chave ?? '', 200, 'Cliente');
+  const email = cleanText(raw?.email ?? '', 160, 'E-mail').toLowerCase();
+  const phone = digitsOnly(raw?.telefone ?? raw?.phone ?? '');
+  const nome = cleanText(raw?.nome ?? '', 120, 'Nome').trim().toLowerCase();
+  if (key) {
+    let index = list.findIndex((c) => String(c?.email || '') === key);
+    if (index < 0) index = list.findIndex((c) => String(c?.telefone || '') === key);
+    if (index < 0) index = list.findIndex((c) => String(c?.nome || '') === key);
+    if (index < 0) index = list.findIndex((c) => [c?.email, c?.telefone, c?.nome].some((v) => String(v ?? '').trim().toLowerCase() === key.toLowerCase()));
+    if (index >= 0) return index;
+  }
+  if (email) {
+    const index = list.findIndex((c) => String(c?.email || '').toLowerCase() === email);
+    if (index >= 0) return index;
+  }
+  if (phone) {
+    const index = list.findIndex((c) => digitsOnly(c?.telefone || '') === phone);
+    if (index >= 0) return index;
+  }
+  if (nome) {
+    const index = list.findIndex((c) => String(c?.nome || '').trim().toLowerCase() === nome);
+    if (index >= 0) return index;
+  }
+  return -1;
+};
+
+const normalizeTextKey = (value) => String(value ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+
+const getCreditBureauConfig = (erp) => {
+  const cfg = erp?.creditBureauConfig && typeof erp.creditBureauConfig === 'object' ? erp.creditBureauConfig : {};
+  const providerRaw = String(CREDIT_BUREAU_PROVIDER || cfg.provider || '').trim().toLowerCase();
+  const provider = providerRaw === 'serasa' ? 'serasa' : (providerRaw === 'spc' ? 'spc' : '');
+  const endpoint = String(CREDIT_BUREAU_ENDPOINT || cfg.endpoint || '').trim();
+  const token = String(CREDIT_BUREAU_TOKEN || cfg.token || '').trim();
+  const enabled = CREDIT_BUREAU_ENDPOINT
+    ? true
+    : (cfg.enabled === true || cfg.enabled === 'true' || cfg.enabled === 1 || cfg.enabled === '1');
+  return { enabled, provider, endpoint, token };
+};
+
+const creditProviderLabel = (provider) => (provider === 'serasa' ? 'Serasa Experian' : (provider === 'spc' ? 'SPC Brasil' : 'SPC / Serasa'));
+
+const runInternalCreditAnalysis = async (customer, docInfo) => {
+  const erp = await getErp();
+  const restrictions = [];
+  const checks = [];
+  const addCheck = (label, ok, detail) => checks.push({ label, ok: !!ok, detail: String(detail || '') });
+
+  addCheck(
+    `Validação de ${docInfo.type || 'documento'}`,
+    docInfo.valid,
+    docInfo.valid ? 'Documento válido.' : 'CPF/CNPJ inválido ou não informado.'
+  );
+  if (!docInfo.valid) restrictions.push(`${docInfo.type || 'CPF/CNPJ'} inválido ou não informado.`);
+
+  const notBlocked = !customer.bloqueado;
+  addCheck('Bloqueio no cadastro', notBlocked, notBlocked ? 'Cliente não está bloqueado no cadastro.' : 'Cliente marcado como bloqueado por dívida vencida.');
+  if (!notBlocked) restrictions.push('Cliente bloqueado por dívida vencida no cadastro.');
+
+  const today = toSaoPauloDate(new Date());
+  const nameKey = normalizeTextKey(customer.nome);
+  const docDigits = digitsOnly(customer.cpfCnpj);
+  const overdue = (Array.isArray(erp?.receivables) ? erp.receivables : []).filter((r) => {
+    const status = String(r?.status || '').trim().toLowerCase();
+    if (status === 'pago' || status === 'cancelado') return false;
+    if (!r?.dueDate || String(r.dueDate) >= today) return false;
+    const rDoc = digitsOnly(r?.cpfCnpj || r?.documento || '');
+    if (docDigits && rDoc && rDoc === docDigits) return true;
+    const rName = normalizeTextKey(r?.customer || r?.cliente || '');
+    return Boolean(nameKey && rName && (rName === nameKey || rName.includes(nameKey) || nameKey.includes(rName)));
+  });
+  const noOverdue = overdue.length === 0;
+  const overdueTotal = overdue.reduce((sum, r) => sum + (Number(r?.amount) || 0), 0);
+  addCheck(
+    'Contas a receber vencidas (interno)',
+    noOverdue,
+    noOverdue ? 'Nenhuma conta vencida em aberto.' : `${overdue.length} conta(s) vencida(s) em aberto (${overdueTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}).`
+  );
+  if (!noOverdue) restrictions.push(`${overdue.length} conta(s) a receber vencida(s) em aberto no ERP.`);
+
+  const custName = customer.nome || 'Cliente';
+  const ok = restrictions.length === 0;
+  return {
+    status: ok ? 'ok' : 'restricao',
+    ok,
+    provedor: 'Análise interna',
+    modo: 'interno',
+    resumo: ok
+      ? 'Nenhuma restrição encontrada na análise rápida interna.'
+      : `${restrictions.length} restrição(ões) encontrada(s) na análise rápida interna.`,
+    restricoes: restrictions,
+    checagens: checks,
+    documento: docDigits,
+    documentoLabel: docInfo.type || 'Documento',
+    cliente: custName,
+    consultadoEm: new Date().toISOString()
+  };
+};
+
+const callExternalCreditBureau = async (cfg, customer, docInfo) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (cfg.token) {
+      headers.Authorization = `Bearer ${cfg.token}`;
+      headers['X-API-Key'] = cfg.token;
+    }
+    let res;
+    try {
+      res = await fetch(cfg.endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          provider: cfg.provider || '',
+          documento: docInfo.digits,
+          tipoDocumento: docInfo.type,
+          nome: customer.nome || '',
+          dataNascimento: customer.dataNascimento || '',
+          email: customer.email || '',
+          telefone: customer.telefone || '',
+          tipoCliente: customer.tipoCliente || '',
+          clienteId: customer.codigo || customer.email || customer.telefone || customer.nome || ''
+        }),
+        signal: controller.signal
+      });
+    } catch (error) {
+      if (error?.name === 'AbortError') throw new HttpError(504, 'Tempo esgotado ao consultar o provedor de crédito.');
+      throw new HttpError(502, `Não foi possível consultar o provedor de crédito: ${error.message || 'falha de rede'}.`);
+    }
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { /* resposta não JSON */ }
+    if (!res.ok) {
+      const msg = data?.error || data?.message || data?.mensagem || `HTTP ${res.status}`;
+      throw new HttpError(502, `Provedor de crédito retornou erro: ${msg}`);
+    }
+    if (!data || typeof data !== 'object') throw new HttpError(502, 'Resposta inválida do provedor de crédito.');
+
+    const rawRestrictions = data.restricoes ?? data.restrictions ?? data.pendencias ?? data.pendências ?? data.registros ?? data.ocorrencias ?? data.ocorrências ?? data.debts ?? [];
+    const restrictions = (Array.isArray(rawRestrictions) ? rawRestrictions : [rawRestrictions])
+      .map((item) => {
+        if (item == null || item === '') return '';
+        if (typeof item === 'string') return item;
+        if (typeof item === 'object') return String(item.descricao || item.descrição || item.message || item.mensagem || item.tipo || item.type || JSON.stringify(item));
+        return String(item);
+      })
+      .map((x) => String(x).trim())
+      .filter(Boolean);
+    const statusRaw = normalizeTextKey(data.status ?? data.situacao ?? data.situação ?? data.result ?? data.resultado ?? '');
+    const negativeStatus = /(restric|irregular|inadimpl|bloque|recus|negativ|reprov)/.test(statusRaw);
+    const positiveStatus = /(regular|sem restric|nada consta|aprovado|limpo|ok|liberado)/.test(statusRaw);
+    let ok = false;
+    if (data.aprovado === false || data.restricao === true || data.hasRestrictions === true) ok = false;
+    else if (data.aprovado === true || data.restricao === false) ok = restrictions.length === 0;
+    else if (restrictions.length) ok = false;
+    else if (negativeStatus) ok = false;
+    else if (positiveStatus) ok = true;
+    else if (data.score != null && !restrictions.length) ok = true;
+    else throw new HttpError(502, 'Resposta do provedor de crédito não reconhecida (informe status/restrições).');
+
+    const resumo = String(
+      data.resumo ?? data.message ?? data.mensagem ?? data.descricao ?? data.descrição ??
+      (ok ? 'Nenhuma restrição encontrada no provedor.' : (restrictions.length ? `${restrictions.length} restrição(ões) encontrada(s).` : 'Restrição encontrada no provedor.'))
+    ).trim();
+    return {
+      status: ok ? 'ok' : 'restricao',
+      ok,
+      provedor: creditProviderLabel(cfg.provider),
+      modo: 'externo',
+      resumo,
+      restricoes: restrictions,
+      checagens: [
+        { label: `Consulta ${creditProviderLabel(cfg.provider)}`, ok, detail: resumo },
+        ...(data.score != null ? [{ label: 'Score', ok: true, detail: String(data.score) }] : [])
+      ],
+      documento: docInfo.digits,
+      documentoLabel: docInfo.type || 'Documento',
+      cliente: customer.nome || 'Cliente',
+      consultadoEm: new Date().toISOString()
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const handleCreditCheckCustomer = async (body) => {
+  const raw = body?.cliente && typeof body.cliente === 'object' ? body.cliente : (body || {});
   const customers = await getCustomers();
-  const sales = await getSales();
+  const index = findCustomerIndexForAction(customers, raw);
+  if (index < 0) throw new HttpError(404, 'Cliente não encontrado.');
+  const customer = customers[index];
+  const docInfo = validateCustomerDocument(customer.cpfCnpj);
+  if (!docInfo.digits) throw new HttpError(400, 'Informe o CPF/CNPJ do cliente antes de consultar.');
+  const erp = await getErp();
+  const cfg = getCreditBureauConfig(erp);
+  let result;
+  if (cfg.enabled && cfg.endpoint) {
+    result = await callExternalCreditBureau(cfg, customer, docInfo);
+  } else {
+    result = await runInternalCreditAnalysis(customer, docInfo);
+  }
+  const now = new Date().toISOString();
+  const consultaCredito = sanitizeCreditCheck({
+    status: result.status,
+    provedor: result.provedor,
+    modo: result.modo,
+    resumo: result.resumo,
+    restricoes: result.restricoes,
+    documento: result.documento,
+    consultadoEm: now
+  });
+  const updated = { ...customer, consultaCredito, atualizadoEm: now };
+  customers[index] = updated;
+  await saveCustomers(customers);
+  return { ok: true, customer: updated, result: { ...result, consultadoEm: now } };
+};
+
+const handleActivateCustomer = async (body) => {
+  const raw = body?.cliente && typeof body.cliente === 'object' ? body.cliente : (body || {});
+  const force = raw?.force === true || raw?.force === 'true' || raw?.force === 1 || raw?.force === '1';
+  const customers = await getCustomers();
+  const index = findCustomerIndexForAction(customers, raw);
+  if (index < 0) throw new HttpError(404, 'Cliente não encontrado.');
+  const customer = customers[index];
+  const check = sanitizeCreditCheck(customer.consultaCredito);
+  const consultaOk = !!(check && check.consultadoEm && check.status === 'ok');
+  if (!force && !consultaOk) {
+    throw new HttpError(400, 'Faça a consulta do cliente com resultado OK antes de ativar.');
+  }
+  const hasLimit = Object.prototype.hasOwnProperty.call(raw || {}, 'limiteCredito') && raw?.limiteCredito !== '' && raw?.limiteCredito != null;
+  const limiteCredito = hasLimit
+    ? Math.max(0, Number(raw.limiteCredito) || 0)
+    : Math.max(0, Number(customer.limiteCredito) || 0);
+  if (limiteCredito > 0 && !consultaOk) {
+    throw new HttpError(400, 'Cliente com restrição ou sem consulta OK não pode receber limite de crédito. Libere com limite 0 (sem limite).');
+  }
+  const now = new Date().toISOString();
+  const updated = { ...customer, situacao: 'Ativo', limiteCredito, ativadoEm: now, atualizadoEm: now };
+  customers[index] = updated;
+  await saveCustomers(customers);
+  return { ok: true, customer: updated };
+};
+
+const handleReleaseCustomerCredit = async (body) => {
+  const raw = body?.cliente && typeof body.cliente === 'object' ? body.cliente : (body || {});
+  const customers = await getCustomers();
+  const index = findCustomerIndexForAction(customers, raw);
+  if (index < 0) throw new HttpError(404, 'Cliente não encontrado.');
+  const customer = customers[index];
+  const [sales, erp] = await Promise.all([getSales(), getErp()]);
+  const history = customerSalesHistory(customer, sales);
+  const today = toSaoPauloDate(new Date());
+  const info = buildCustomerCreditRelease(customer, history, erp, today);
+  if (!info.elegivel) {
+    const detail = info.motivos.length ? info.motivos.join(' ') : 'O cliente ainda não cumpre os requisitos de crédito.';
+    throw new HttpError(400, `Limite não liberado: ${detail}`);
+  }
+  const now = new Date().toISOString();
+  const updated = {
+    ...customer,
+    limiteCredito: info.limiteLiberar,
+    creditoLiberadoEm: now,
+    creditoLiberadoValor: info.limiteLiberar,
+    atualizadoEm: now
+  };
+  customers[index] = updated;
+  await saveCustomers(customers);
+  return { ok: true, customer: updated, creditoLiberacao: info };
+};
+
+const handleDeleteCustomerAdmin = async (body) => {
+  const raw = body?.cliente && typeof body.cliente === 'object' ? body.cliente : (body || {});
+  const key = cleanText(raw?.key, 200, 'Cliente');
+  const email = cleanText(raw?.email, 160, 'E-mail').toLowerCase();
+  const nome = cleanText(raw?.nome, 120, 'Nome');
+  const customers = await getCustomers();
+  let index = -1;
+  if (key) index = customers.findIndex((c) => String(c.email || c.nome || '') === key);
+  if (index < 0 && email) index = customers.findIndex((c) => String(c.email || '').toLowerCase() === email);
+  if (index < 0 && nome) index = customers.findIndex((c) => String(c.nome || '').trim().toLowerCase() === nome.toLowerCase());
+  if (index < 0) throw new HttpError(404, 'Cliente não encontrado.');
+  const [removed] = customers.splice(index, 1);
+  await saveCustomers(customers);
+  return { ok: true, removed: { nome: removed?.nome || '', email: removed?.email || '' } };
+};
+
+const addMonthsYmd = (ymd, months) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
+  if (!m) return '';
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const total = (mo - 1) + months;
+  const ny = y + Math.floor(total / 12);
+  const nm = ((total % 12) + 12) % 12;
+  const lastDay = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
+  const nd = Math.min(d, lastDay);
+  return `${ny}-${String(nm + 1).padStart(2, '0')}-${String(nd).padStart(2, '0')}`;
+};
+
+const monthsBetweenYmd = (fromYmd, toYmd) => {
+  const a = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(fromYmd || ''));
+  const b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(toYmd || ''));
+  if (!a || !b) return 0;
+  let months = (Number(b[1]) - Number(a[1])) * 12 + (Number(b[2]) - Number(a[2]));
+  if (Number(b[3]) < Number(a[3])) months -= 1;
+  return Math.max(0, months);
+};
+
+const customerSalesHistory = (customer, sales) => {
+  const phone = digitsOnly(customer.telefone);
+  return sales.filter((s) => {
+    const sp = digitsOnly(s?.cliente?.telefone);
+    const samePhone = phone && sp && phone === sp;
+    const sameName = !phone && customer.nome && String(s?.cliente?.nome || '').trim().toLowerCase() === String(customer.nome).trim().toLowerCase();
+    return samePhone || sameName;
+  });
+};
+
+const buildCustomerCreditRelease = (customer, history, erp, today) => {
+  const restrictions = [];
+  if (customer.bloqueado) restrictions.push('Cliente bloqueado no cadastro.');
+  const check = sanitizeCreditCheck(customer.consultaCredito);
+  if (check && check.consultadoEm && check.status !== 'ok') {
+    const detail = Array.isArray(check.restricoes) && check.restricoes.length
+      ? check.restricoes.join(' ')
+      : 'Consulta SPC/Serasa com restrição.';
+    restrictions.push(detail);
+  }
+
+  const nameKey = normalizeTextKey(customer.nome);
+  const docDigits = digitsOnly(customer.cpfCnpj);
+  const overdue = (Array.isArray(erp?.receivables) ? erp.receivables : []).filter((r) => {
+    const status = String(r?.status || '').trim().toLowerCase();
+    if (status === 'pago' || status === 'cancelado') return false;
+    if (!r?.dueDate || String(r.dueDate) >= today) return false;
+    const rDoc = digitsOnly(r?.cpfCnpj || r?.documento || '');
+    if (docDigits && rDoc && rDoc === docDigits) return true;
+    const rName = normalizeTextKey(r?.customer || r?.cliente || '');
+    return Boolean(nameKey && rName && (rName === nameKey || rName.includes(nameKey) || nameKey.includes(rName)));
+  });
+  if (overdue.length) restrictions.push(`${overdue.length} conta(s) a receber vencida(s) em aberto.`);
+
+  const lateSales = history.filter((s) => {
+    const status = String(s?.status || '').toLowerCase();
+    if (/(atras|vencid|inadimpl)/.test(status)) return true;
+    const due = String(s?.vencimento || s?.dueDate || s?.dataVencimento || '').slice(0, 10);
+    return Boolean(due && due < today && !/(conclu|pago|receb|quitad|cancelad)/.test(status));
+  });
+  if (lateSales.length) restrictions.push(`${lateSales.length} venda(s) com pagamento em atraso.`);
+
+  const dated = history
+    .map((s) => {
+      const raw = s?.criadoEm || s?.data || s?.createdAt;
+      const date = raw ? new Date(raw) : null;
+      const ymd = date && !Number.isNaN(date.getTime()) ? toSaoPauloDate(date) : '';
+      return { sale: s, ymd };
+    })
+    .filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.ymd))
+    .sort((a, b) => a.ymd.localeCompare(b.ymd));
+
+  const firstDate = dated[0]?.ymd || '';
+  const lastDate = dated[dated.length - 1]?.ymd || '';
+  const monthsHistory = firstDate ? monthsBetweenYmd(firstDate, today) : 0;
+  const eligibleDate = firstDate ? addMonthsYmd(firstDate, 3) : '';
+  const tempoOk = Boolean(firstDate && eligibleDate && today >= eligibleDate);
+  const total = Math.round(history.reduce((acc, s) => acc + (Number(s.total) || 0), 0) * 100) / 100;
+  const quantidade = history.length;
+  const monthsForAvg = Math.max(1, monthsHistory);
+  const mediaMensal = Math.round((total / monthsForAvg) * 100) / 100;
+  const limitePrevisto = total > 0 ? mediaMensal : 0;
+
+  const motivos = [...restrictions];
+  if (!quantidade) motivos.push('Cliente ainda não possui compras registradas.');
+  else if (!tempoOk) motivos.push('Histórico de compras inferior a 3 meses.');
+  const semAtraso = lateSales.length === 0 && overdue.length === 0;
+  const elegivel = motivos.length === 0 && quantidade > 0 && tempoOk && semAtraso && limitePrevisto > 0;
+  const temPrevisao = quantidade > 0 && Boolean(firstDate) && restrictions.length === 0 && lateSales.length === 0 && overdue.length === 0;
+  const previsaoLiberacao = elegivel ? today : (temPrevisao && !tempoOk ? eligibleDate : (temPrevisao && tempoOk ? today : null));
+
+  return {
+    elegivel,
+    limiteLiberar: elegivel ? limitePrevisto : 0,
+    limitePrevisto,
+    liberacaoEm: elegivel ? today : null,
+    previsaoLiberacao: previsaoLiberacao || null,
+    dataElegibilidade: eligibleDate || null,
+    primeiraCompra: firstDate || null,
+    ultimaCompra: lastDate || null,
+    mesesCompras: monthsHistory,
+    quantidadeCompras: quantidade,
+    totalCompras: total,
+    mediaMensal,
+    restricoes: restrictions,
+    motivos,
+    semAtraso,
+    regra: 'Mais de 3 meses de compras sem nenhum atraso e sem restrições.'
+  };
+};
+
+const handleGetCustomers = async () => {
+  const [customers, sales, erp] = await Promise.all([getCustomers(), getSales(), getErp()]);
+  const today = toSaoPauloDate(new Date());
   const enriched = customers.map((c) => {
-    const phone = digitsOnly(c.telefone);
-    const history = sales.filter((s) => {
-      const sp = digitsOnly(s?.cliente?.telefone);
-      const samePhone = phone && sp && phone === sp;
-      const sameName = !phone && c.nome && String(s?.cliente?.nome || '').trim().toLowerCase() === String(c.nome).trim().toLowerCase();
-      return samePhone || sameName;
-    });
+    const history = customerSalesHistory(c, sales);
     const total = Math.round(history.reduce((acc, s) => acc + (Number(s.total) || 0), 0) * 100) / 100;
-    const last = history[0]?.criadoEm || null;
-    return { ...c, historicoCompras: { quantidade: history.length, total, ultimaCompra: last }, compras: history.slice(0, 20) };
+    const ordered = history.slice().sort((a, b) => String(b?.criadoEm || '').localeCompare(String(a?.criadoEm || '')));
+    const last = ordered[0]?.criadoEm || null;
+    const creditoLiberacao = buildCustomerCreditRelease(c, history, erp, today);
+    return {
+      ...c,
+      historicoCompras: {
+        quantidade: history.length,
+        total,
+        ultimaCompra: last,
+        primeiraCompra: creditoLiberacao.primeiraCompra
+      },
+      creditoLiberacao,
+      compras: ordered.slice(0, 20)
+    };
   });
   return { customers: enriched };
 };
@@ -1961,18 +2960,38 @@ const handleAsaasWebhook = async (req, body) => {
             await updateSale(finalSale.id, { stockAppliedAt: new Date().toISOString() });
           }
         }
+        // sincroniza pré-venda do ERP quando o pagamento é confirmado
+        try {
+          const erp = await getErp();
+          const preSales = Array.isArray(erp.preSales) ? erp.preSales : [];
+          let touched = false;
+          for (const ps of preSales) {
+            if (String(ps?.saleId || '') === String(finalSale.id)) {
+              ps.status = 'faturada';
+              ps.paidAt = finalSale.paidAt || finalSale.paymentConfirmedAt || new Date().toISOString();
+              ps.paymentConfirmedAt = ps.paidAt;
+              touched = true;
+            }
+          }
+          if (touched) await saveErp(erp);
+        } catch (err) {
+          console.error('[webhook] falha ao atualizar pré-venda confirmada:', err?.message || err);
+        }
         // cria entrega automaticamente se não existir
         try {
           const erp = await getErp();
           erp.deliveries = Array.isArray(erp.deliveries) ? erp.deliveries : [];
           const exists = erp.deliveries.some((d) => String(d.saleId || '') === String(finalSale.id));
           if (!exists) {
+            const customerName = String(finalSale?.cliente?.nome || 'Cliente');
             const delivery = {
               id: `dlv-${Date.now().toString(36)}${Math.random().toString(36).slice(2,8)}`,
               saleId: finalSale.id,
-              customerName: String(finalSale?.cliente?.nome || 'Cliente'),
+              customer: customerName,
+              customerName,
               phone: String(finalSale?.cliente?.telefone || ''),
               address: '',
+              city: '',
               status: 'preparando',
               createdAt: new Date().toISOString(),
               origin: 'pdv-pagamento-confirmado',
@@ -1980,11 +2999,7 @@ const handleAsaasWebhook = async (req, body) => {
               items: (Array.isArray(finalSale.itens)?finalSale.itens:[]).map(it => ({ name: it.nome, qty: it.qtd, code: it.code }))
             };
             try {
-              const customers = await getCustomers();
-              const tel = digitsOnly(delivery.phone);
-              const found = (Array.isArray(customers)?customers:[]).find((c)=> tel && digitsOnly(c?.telefone||c?.phone||'')===tel) ||
-                            (Array.isArray(customers)?customers:[]).find((c)=> delivery.customerName && String(c?.nome||c?.name||'').trim().toLowerCase()===delivery.customerName.toLowerCase());
-              if (found) delivery.address = String(found.endereco || found.address || [found.logradouro,found.numero,found.bairro,found.cidade].filter(Boolean).join(', ') || '').trim();
+              Object.assign(delivery, enrichDelivery(delivery, await getCustomers()));
             } catch {}
             erp.deliveries.unshift(delivery);
             await updateSale(finalSale.id, { deliveryId: delivery.id });
@@ -2054,8 +3069,9 @@ const makeSaleId = () => {
 };
 
 const handleGetCatalog = async () => {
-  const produtos = await getProducts(PDV_CATALOG);
-  return { produtos: produtos.filter((p) => p.active !== false) };
+  const [produtos, erp] = await Promise.all([getProducts(PDV_CATALOG), getErp()]);
+  const prodKeys = productionStockKeys(erp);
+  return { produtos: produtos.filter((p) => p.active !== false && !isProductionStockProduct(p, prodKeys)) };
 };
 
 const handleGetProductsAdmin = async () => {
@@ -2268,6 +3284,26 @@ const handleCreateSale = async (body, { seller } = {}) => {
   const hasBoleto = metodos.includes('boleto');
   const hasPrazo = metodos.includes('a_prazo');
   const hasCrediario = metodos.includes('crediario');
+  if (hasCrediario) {
+    const crediarioTotal = Math.round(pagamentos.filter((p) => p.metodo === 'crediario').reduce((sum, p) => sum + (Number(p.valor) || 0), 0) * 100) / 100;
+    const customers = await getCustomers();
+    const phone = digitsOnly(clienteTelefone);
+    const nameKey = normalizeTextKey(clienteNome);
+    const list = Array.isArray(customers) ? customers : [];
+    const found = (phone && list.find((c) => digitsOnly(c?.telefone || c?.phone || '') === phone))
+      || (nameKey && list.find((c) => normalizeTextKey(c?.nome || c?.name || '') === nameKey))
+      || null;
+    const limit = Math.round((Number(found?.limiteCredito) || 0) * 100) / 100;
+    if (!found || found.bloqueado) {
+      throw new HttpError(400, 'Cliente sem limite de crédito. Não é possível vender no crediário para este cliente.');
+    }
+    if (limit <= 0) {
+      throw new HttpError(400, 'Cliente sem limite de crédito. Não é possível vender no crediário para este cliente. Libere um limite de crédito no cadastro antes de vender.');
+    }
+    if (crediarioTotal > limit + 0.005) {
+      throw new HttpError(400, `Limite de crédito insuficiente: limite disponível ${moneyBR(limit)}, valor no crediário ${moneyBR(crediarioTotal)}. Não é possível vender no crediário para este cliente.`);
+    }
+  }
   const parcelas = Math.max(1, Math.round(Number((pagamentos.find(p=>p.metodo==='crediario'||p.metodo==='a_prazo')||{}).parcelas || 1)));
   const prazoDias = Math.max(1, Math.round(Number((pagamentos.find(p=>p.metodo==='a_prazo')||{}).prazoDias || body?.prazoDias || 30)));
   // a_prazo agora gera 1 boleto (único) com prazo em dias
@@ -2396,9 +3432,11 @@ const handleCreateSale = async (body, { seller } = {}) => {
       const delivery = {
         id: `dlv-${Date.now().toString(36)}${Math.random().toString(36).slice(2,8)}`,
         saleId: sale.id,
+        customer: clienteNome || 'Cliente',
         customerName: clienteNome || 'Cliente',
         phone: clienteTelefone || '',
         address: '',
+        city: '',
         status: 'preparando',
         createdAt: new Date().toISOString(),
         origin: 'pdv-a-prazo',
@@ -2407,11 +3445,7 @@ const handleCreateSale = async (body, { seller } = {}) => {
       };
       // tenta preencher endereço do cliente
       try {
-        const customers = await getCustomers();
-        const tel = digitsOnly(clienteTelefone);
-        const found = (Array.isArray(customers)?customers:[]).find((c)=> tel && digitsOnly(c?.telefone||c?.phone||'')===tel) ||
-                      (Array.isArray(customers)?customers:[]).find((c)=> clienteNome && String(c?.nome||c?.name||'').trim().toLowerCase()===clienteNome.toLowerCase());
-        if (found) delivery.address = String(found.endereco || found.address || [found.logradouro,found.numero,found.bairro,found.cidade].filter(Boolean).join(', ') || '').trim();
+        Object.assign(delivery, enrichDelivery(delivery, await getCustomers()));
       } catch {}
       erp.deliveries.unshift(delivery);
       sale.deliveryId = delivery.id;
@@ -2648,9 +3682,9 @@ const CONFIG_KEYS = [
   { key:'CASH_REPORT_EMAIL', label:'E-mail relat?rio do caixa', group:'E-mail (Resend)', secret:false },
   { key:'SELLER_WHATSAPP', label:'WhatsApp vendedor (opcional)', group:'WhatsApp (Z-API)', secret:false },
   { key:'VIDEOS_ADMIN_TOKEN', label:'Token Admin (painel)', group:'Sistema', secret:true },
-  { key:'APP_GITHUB_REPO', label:'GitHub reposit?rio (usuario/repositorio)', group:'Atualiza??es (GitHub)', secret:false },
-  { key:'APP_GITHUB_BRANCH', label:'GitHub branch (main)', group:'Atualiza??es (GitHub)', secret:false },
-  { key:'APP_GITHUB_TOKEN', label:'GitHub Token (repo privado)', group:'Atualiza??es (GitHub)', secret:true },
+  { key:'APP_GITHUB_REPO', label:'GitHub repositório (usuario/repositorio)', group:'Atualizações (GitHub)', secret:false },
+  { key:'APP_GITHUB_BRANCH', label:'GitHub branch (main)', group:'Atualizações (GitHub)', secret:false },
+  { key:'APP_GITHUB_TOKEN', label:'GitHub Token (repo privado)', group:'Atualizações (GitHub)', secret:true },
 ];
 
 function maskSecret(v) {
@@ -2806,7 +3840,7 @@ const server = http.createServer(async (req, res) => {
         await fs.mkdir(tmpDir, { recursive: true });
         const zipUrl = `https://api.github.com/repos/${repo}/zipball/${encodeURIComponent(branch)}`;
         const r = await fetch(zipUrl, { headers: githubHeaders(token, { Accept: 'application/vnd.github+json' }) });
-        if (!r.ok) throw new Error(`Falha ao baixar atualiza??o (${r.status}). Verifique repo/branch/token.`);
+        if (!r.ok) throw new Error(`Falha ao baixar atualização (${r.status}). Verifique repo/branch/token.`);
         const buf = Buffer.from(await r.arrayBuffer());
         await fs.writeFile(zipPath, buf);
         // Extrai usando PowerShell (Windows)
@@ -2816,7 +3850,7 @@ const server = http.createServer(async (req, res) => {
         });
         const entries = await fs.readdir(tmpDir, { withFileTypes: true });
         const extracted = entries.find(e => e.isDirectory() && e.name !== '__MACOSX');
-        if (!extracted) throw new Error('Pacote de atualiza??o inv?lido.');
+        if (!extracted) throw new Error('Pacote de atualização inválido.');
         const srcDir = pathMod.join(tmpDir, extracted.name);
         const copyDir = async (src, dest) => {
           await fs.mkdir(dest, { recursive: true });
@@ -2908,6 +3942,44 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const result = await handleUpsertCustomerAdmin(body);
       json(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/api/customers/delete') {
+      verifyAdmin(req);
+      const body = await readJson(req);
+      const result = await handleDeleteCustomerAdmin(body);
+      json(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/api/customers/credit-check') {
+      verifyAdmin(req);
+      const body = await readJson(req);
+      json(res, 200, await handleCreditCheckCustomer(body));
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/api/customers/activate') {
+      verifyAdmin(req);
+      const body = await readJson(req);
+      json(res, 200, await handleActivateCustomer(body));
+      return;
+    }
+    if (req.method === 'POST' && path === '/api/customers/release-credit') {
+      verifyAdmin(req);
+      const body = await readJson(req);
+      json(res, 200, await handleReleaseCustomerCredit(body));
+      return;
+    }
+    if (req.method === 'GET' && path === '/api/geo/reverse') {
+      await authorizePdv(req);
+      const lat = Number(url.searchParams.get('lat'));
+      const lon = Number(url.searchParams.get('lon'));
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+        throw new HttpError(400, 'Informe uma localização válida (latitude e longitude).');
+      }
+      json(res, 200, await reverseGeocodeLocation(lat, lon));
       return;
     }
     if (req.method === 'GET' && path === '/api/catalog') {
@@ -3301,7 +4373,7 @@ const server = http.createServer(async (req, res) => {
       if (nextStatus) sale.status = nextStatus;
       if (nextFulfillment) sale.fulfillmentStatus = nextFulfillment;
       if (nextStatus === 'concluida' || nextStatus === 'pago') {
-        sale.paymentConfirmedValue = true;
+        sale.paymentConfirmedValue = Number(sale.total) || Number(sale.paymentConfirmedValue) || 0;
         sale.paymentConfirmedAt = sale.paymentConfirmedAt || new Date().toISOString();
       }
       await saveSales(list);
@@ -3312,8 +4384,14 @@ const server = http.createServer(async (req, res) => {
         const preSales = Array.isArray(erp.preSales) ? erp.preSales : [];
         const ps = preSales.find((p) => String(p.saleId || '') === String(saleId));
         if (ps) {
-          if (nextFulfillment === 'faturada' || nextStatus === 'concluida' || nextStatus === 'pago') ps.status = 'faturada';
-          if (nextStatus === 'aguardando_pagamento') ps.status = 'aguardando_pagamento';
+          if (nextFulfillment === 'faturada' || nextStatus === 'concluida' || nextStatus === 'pago') {
+            ps.status = 'faturada';
+            ps.paidAt = sale.paymentConfirmedAt || ps.paidAt || '';
+          }
+          if (nextStatus === 'aguardando_pagamento') {
+            ps.status = 'aguardando_pagamento';
+            ps.paidAt = '';
+          }
           await saveErp(erp);
         }
       } catch {}

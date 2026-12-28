@@ -89,6 +89,6 @@ export const buildEmailText = (order) => {
     '',
     'Obrigado por comprar com a Daggo Química. Qualquer dúvida, responda este e-mail ou fale com a gente em contato@daggoquimica.com.br.',
     '',
-    'Daggo Química · Av. das Indústrias, 1234 · São Paulo/SP · (11) 4002-8922'
+    'Daggo Química · Rua M, 95 · Elvamar · Governador Valadares/MG · CEP 35044-580 · (11) 4002-8922'
   ].join('\n');
 };

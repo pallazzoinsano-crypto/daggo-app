@@ -1,6 +1,6 @@
 {
   "name": "daggo-erp-desktop",
-  "version": "1.0.2",
+  "version": "1.0.4",
   "private": true,
   "description": "Aplicativo desktop (PC) da Daggo Química - servidor + ERP, PDV e Entregador.",
   "author": "Daggo Química",
@@ -9,7 +9,8 @@
     "start": "electron .",
     "start:server": "node ../backend/server.mjs",
     "pack": "electron-builder --win --dir --publish never",
-    "dist": "electron-builder --win nsis --publish never"
+    "dist": "electron-builder --win nsis --publish never",
+    "release": "electron-builder --win nsis --publish always"
   },
   "devDependencies": {
     "electron": "^45.8.2",
@@ -46,6 +47,7 @@
           "!**/node_modules/**",
           "!**/dist/**",
           "!**/.git/**",
+          "!.github/**",
           "!**/*.zip",
           "!**/*.rar",
           "!**/*.log",
@@ -56,6 +58,14 @@
           "!gerar-codigo-leve.ps1",
           "!LEIA-ME.txt"
         ]
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "pallazzoinsano-crypto",
+        "repo": "daggo-app",
+        "releaseType": "release"
       }
     ],
     "win": {
@@ -81,5 +91,8 @@
       "installerIcon": "icon.ico",
       "uninstallerIcon": "icon.ico"
     }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

@@ -1,0 +1,53 @@
+name: Publicar instalador e atualização
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daggo-erp-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Calcular próxima versão
+        id: version
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: node .github/scripts/next-version.mjs
+
+      - name: Instalar dependências do desktop
+        working-directory: desktop
+        run: npm ci
+
+      - name: Gerar e publicar instalador no GitHub Releases
+        working-directory: desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm run release
+
+      - name: Resumo da publicação
+        shell: bash
+        run: |
+          echo "### Daggo ERP v${{ steps.version.outputs.version }} publicado" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Instalador: \`Daggo-ERP-Setup-${{ steps.version.outputs.version }}.exe\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Atualização automática: \`latest.yml\` publicado junto no GitHub Releases" >> "$GITHUB_STEP_SUMMARY"
