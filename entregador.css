@@ -118,6 +118,8 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
   transition: background .15s;
 }
 .tb-btn:hover { background: rgba(255, 255, 255, .15); }
+.tb-update { background: rgba(255, 255, 255, .18); border-color: rgba(255, 255, 255, .32); }
+.tb-update:hover { background: rgba(255, 255, 255, .28); }
 .tb-btn:active { background: rgba(255, 255, 255, .25); }
 .net-pill {
   display: inline-flex; align-items: center; gap: 4px; padding: 5px 8px; margin-right: 2px;

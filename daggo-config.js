@@ -130,6 +130,31 @@
 
     body.appendChild(field);
 
+    /* Atualização do aplicativo Android também dentro das configurações,
+       além do ícone de atualizar na barra superior e do menu lateral. */
+    var updateField = document.createElement('div');
+    updateField.className = 'field';
+    updateField.style.marginTop = '16px';
+
+    var updateLabel = document.createElement('label');
+    updateLabel.textContent = 'Atualização do aplicativo';
+    updateField.appendChild(updateLabel);
+
+    var updateBtn = document.createElement('button');
+    updateBtn.type = 'button';
+    updateBtn.id = 'btnAppUpdateConfig';
+    updateBtn.className = 'btn-primary';
+    updateBtn.style.cssText = 'width:100%;justify-content:center';
+    updateBtn.innerHTML = '<span class="mi">system_update</span> Verificar atualização do app';
+    updateField.appendChild(updateBtn);
+
+    var updateHint = document.createElement('p');
+    updateHint.className = 'hint-inline';
+    updateHint.textContent = 'Baixa e abre o instalador do APK mais recente publicado no GitHub.';
+    updateField.appendChild(updateHint);
+
+    body.appendChild(updateField);
+
     /* Mantém o campo com o endereço atual ao abrir as configurações. */
     var topBtn = document.getElementById('btnConfigTop');
     if (topBtn) {
@@ -163,38 +188,53 @@
     return true;
   }
 
-  /* No APK, o botao "Atualizar" das configuracoes verifica/baixa o APK novo
-     pelo GitHub Releases usando a ponte nativa, em vez de tentar atualizar o
-     servidor do PC. */
+  /* No APK, os botoes de atualizar (barra superior, menu lateral, config e
+     cartão de atualizações) verificam/baixam o APK novo pelo GitHub Releases
+     usando a ponte nativa, em vez de tentar atualizar o servidor do PC. */
   function setupNativeUpdaterUi() {
     var nativeUpdater = window.DaggoAndroidUpdater;
-    if (!nativeUpdater || !window.DAGGO_APK) return;
-    var statusEl = document.getElementById('updateStatus');
-    var labelEl = document.getElementById('btnAppUpdateLabel');
-    document.addEventListener('click', function (event) {
-      var target = event.target;
-      if (!target || !target.closest) return;
-      if (!target.closest('#btnAppUpdate')) return;
-      event.preventDefault();
-      event.stopPropagation();
-      event.stopImmediatePropagation();
-      try { nativeUpdater.checkNow(); } catch (e) { /* ignore */ }
-    }, true);
-    var version = '';
-    try { version = nativeUpdater.getVersionName(); } catch (e) { version = ''; }
-    function restoreNativeText() {
-      var text = version ? ('App Android versão ' + version) : 'App Android';
-      if (statusEl && statusEl.textContent !== text) statusEl.textContent = text;
-      if (labelEl && labelEl.textContent !== 'Verificar atualização') {
-        labelEl.textContent = 'Verificar atualização';
+    var isNative = !!(nativeUpdater && window.DAGGO_APK);
+    var updateSelector = '#btnAppUpdate, #btnUpdateTop, #btnAppUpdateConfig';
+    if (isNative) {
+      document.addEventListener('click', function (event) {
+        var target = event.target;
+        if (!target || !target.closest) return;
+        if (!target.closest(updateSelector)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        try { nativeUpdater.checkNow(); } catch (e) { /* ignore */ }
+      }, true);
+      var statusEl = document.getElementById('updateStatus');
+      var labelEl = document.getElementById('btnAppUpdateLabel');
+      var version = '';
+      try { version = nativeUpdater.getVersionName(); } catch (e) { version = ''; }
+      function restoreNativeText() {
+        var text = version ? ('App Android versão ' + version) : 'App Android';
+        if (statusEl && statusEl.textContent !== text) statusEl.textContent = text;
+        if (labelEl && labelEl.textContent !== 'Verificar atualização') {
+          labelEl.textContent = 'Verificar atualização';
+        }
       }
+      restoreNativeText();
+      if (window.MutationObserver) {
+        var observer = new MutationObserver(restoreNativeText);
+        if (statusEl) observer.observe(statusEl, { childList: true, characterData: true, subtree: true });
+        if (labelEl) observer.observe(labelEl, { childList: true, characterData: true, subtree: true });
+      }
+      return;
     }
-    restoreNativeText();
-    if (window.MutationObserver) {
-      var observer = new MutationObserver(restoreNativeText);
-      if (statusEl) observer.observe(statusEl, { childList: true, characterData: true, subtree: true });
-      if (labelEl) observer.observe(labelEl, { childList: true, characterData: true, subtree: true });
-    }
+    /* Fora do APK (navegador): os atalhos disparam o fluxo normal de
+       atualização da página, que já existe no botão do cartão. */
+    ['btnUpdateTop', 'btnAppUpdateConfig'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('click', function (event) {
+        event.preventDefault();
+        var webBtn = document.getElementById('btnAppUpdate');
+        if (webBtn) webBtn.click();
+      });
+    });
   }
 
   function init() {

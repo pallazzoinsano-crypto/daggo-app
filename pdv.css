@@ -104,6 +104,8 @@ code { background: var(--orange-soft); padding: 1px 5px; border-radius: 5px; fon
   transition: background .15s;
 }
 .tb-btn:hover { background: rgba(255, 255, 255, .14); }
+.tb-update { background: rgba(255, 255, 255, .18); border: 1px solid rgba(255, 255, 255, .32); }
+.tb-update:hover { background: rgba(255, 255, 255, .28); }
 .tb-btn:active { background: rgba(255, 255, 255, .24); }
 .tb-btn.dark { color: var(--ink); }
 .tb-btn.dark:hover { background: rgba(0, 0, 0, .06); }
