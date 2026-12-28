@@ -163,11 +163,46 @@
     return true;
   }
 
+  /* No APK, o botao "Atualizar" das configuracoes verifica/baixa o APK novo
+     pelo GitHub Releases usando a ponte nativa, em vez de tentar atualizar o
+     servidor do PC. */
+  function setupNativeUpdaterUi() {
+    var nativeUpdater = window.DaggoAndroidUpdater;
+    if (!nativeUpdater || !window.DAGGO_APK) return;
+    var statusEl = document.getElementById('updateStatus');
+    var labelEl = document.getElementById('btnAppUpdateLabel');
+    document.addEventListener('click', function (event) {
+      var target = event.target;
+      if (!target || !target.closest) return;
+      if (!target.closest('#btnAppUpdate')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      try { nativeUpdater.checkNow(); } catch (e) { /* ignore */ }
+    }, true);
+    var version = '';
+    try { version = nativeUpdater.getVersionName(); } catch (e) { version = ''; }
+    function restoreNativeText() {
+      var text = version ? ('App Android versão ' + version) : 'App Android';
+      if (statusEl && statusEl.textContent !== text) statusEl.textContent = text;
+      if (labelEl && labelEl.textContent !== 'Verificar atualização') {
+        labelEl.textContent = 'Verificar atualização';
+      }
+    }
+    restoreNativeText();
+    if (window.MutationObserver) {
+      var observer = new MutationObserver(restoreNativeText);
+      if (statusEl) observer.observe(statusEl, { childList: true, characterData: true, subtree: true });
+      if (labelEl) observer.observe(labelEl, { childList: true, characterData: true, subtree: true });
+    }
+  }
+
   function init() {
     var old = document.getElementById('daggoServerBtn');
     if (old) old.remove();
     addLoginServerLink();
     if (!addPdvConfigField()) addEntregasTopButton();
+    setupNativeUpdaterUi();
   }
 
   if (document.readyState === 'loading') {

@@ -7,10 +7,11 @@ ligado.
 
 A partir da versão **1.0.5**, os dois apps têm atualização automática pelo GitHub
 Releases: ao abrir o app (ou voltar para ele depois de 15 minutos), o Android
-consulta a última Release, baixa o APK novo e abre o instalador. O Android
-sempre pede uma confirmação final na tela de instalação; depois de permitir
-"instalar apps desconhecidos" para o Daggo na primeira atualização, basta tocar
-em **Atualizar/Instalar**.
+consulta a última Release, baixa o APK novo e abre o instalador. O botão
+**Atualizar agora / Verificar atualização** dentro do próprio app também dispara
+essa verificação na hora. O Android sempre pede uma confirmação final na tela de
+instalação; depois de permitir "instalar apps desconhecidos" para o Daggo na
+primeira atualização, basta tocar em **Atualizar/Instalar**.
 
 ## Arquivos gerados e publicados
 

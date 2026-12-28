@@ -17,6 +17,7 @@ import android.os.Message;
 import android.provider.Settings;
 import android.view.Window;
 import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
 import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
 import android.webkit.PermissionRequest;
@@ -141,8 +142,32 @@ public class MainActivity extends Activity {
         return new String(out.toByteArray(), StandardCharsets.UTF_8);
     }
 
+    private final class UpdateBridge {
+        @JavascriptInterface
+        public void checkNow() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    Toast.makeText(MainActivity.this,
+                            "Verificando atualização...", Toast.LENGTH_SHORT).show();
+                    checkForUpdates(true);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String getVersionName() {
+            try {
+                return String.valueOf(getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
+            } catch (Exception ignored) {
+                return "";
+            }
+        }
+    }
+
     private void checkForUpdates(boolean force) {
         if (updateCheckRunning) return;
+        final boolean manual = force;
         final SharedPreferences prefs = getSharedPreferences(UPDATE_PREFS, MODE_PRIVATE);
         long now = System.currentTimeMillis();
         if (!force) {
@@ -157,7 +182,7 @@ public class MainActivity extends Activity {
             public void run() {
                 HttpURLConnection conn = null;
                 try {
-                    PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+                    final PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
                     final int[] currentVersion = parseSemver(String.valueOf(info.versionName));
                     if (currentVersion == null) return;
 
@@ -182,7 +207,20 @@ public class MainActivity extends Activity {
                     String tag = release.optString("tag_name", "").trim();
                     final String remoteVersion = tag.replaceFirst("^[vV]", "");
                     int[] remoteParsed = parseSemver(remoteVersion);
-                    if (remoteParsed == null || compareSemver(remoteParsed, currentVersion) <= 0) return;
+                    if (remoteParsed == null || compareSemver(remoteParsed, currentVersion) <= 0) {
+                        if (manual) {
+                            runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (isFinishing() || isDestroyed()) return;
+                                    Toast.makeText(MainActivity.this,
+                                            "App já está na versão mais recente (" + info.versionName + ").",
+                                            Toast.LENGTH_SHORT).show();
+                                }
+                            });
+                        }
+                        return;
+                    }
 
                     String downloadUrl = null;
                     JSONArray assets = release.optJSONArray("assets");
@@ -269,6 +307,17 @@ public class MainActivity extends Activity {
                     });
                 } catch (Exception ignored) {
                     // Sem conexao, limite do GitHub ou falha no download: tenta de novo depois.
+                    if (manual) {
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (isFinishing() || isDestroyed()) return;
+                                Toast.makeText(MainActivity.this,
+                                        "Não foi possível verificar a atualização agora.",
+                                        Toast.LENGTH_SHORT).show();
+                            }
+                        });
+                    }
                 } finally {
                     if (conn != null) conn.disconnect();
                     updateCheckRunning = false;
@@ -359,6 +408,8 @@ public class MainActivity extends Activity {
         settings.setSupportMultipleWindows(true);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         WebView.setWebContentsDebuggingEnabled(false);
+
+        webView.addJavascriptInterface(new UpdateBridge(), "DaggoAndroidUpdater");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
