@@ -37,12 +37,31 @@ jobs:
         working-directory: desktop
         run: npm ci
 
-      - name: Gerar e publicar instalador no GitHub Releases
+      - name: Gerar instalador
         working-directory: desktop
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npm run release
+        run: npm run dist
+
+      - name: Publicar no GitHub Releases
+        working-directory: desktop
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          NOTES="Atualização automática do Daggo ERP ${VERSION}."
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$VERSION" --target "$GITHUB_SHA" --notes "$NOTES" --draft
+          fi
+          gh release upload "$TAG" \
+            "dist/Daggo-ERP-Setup-${VERSION}.exe" \
+            "dist/Daggo-ERP-Setup-${VERSION}.exe.blockmap" \
+            "dist/latest.yml" \
+            --clobber
+          gh release edit "$TAG" --title "$VERSION" --notes "$NOTES" --draft=false --prerelease=false --latest
 
       - name: Resumo da publicação
         shell: bash
