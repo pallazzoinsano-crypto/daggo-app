@@ -10,6 +10,7 @@ Exemplo:
 param(
     [ValidateSet('all', 'pdv', 'entregas')]
     [string]$Only = 'all',
+    [string]$Version = '',
     [string]$OutputDir = 'D:\Daggo Instaladores\APK',
     [string]$Keystore = 'D:\Daggo Instaladores\APK\keystore\daggo-mobile.keystore',
     [string]$KeystoreAlias = 'daggo',
@@ -94,19 +95,34 @@ if (-not (Test-Path -LiteralPath $OutputDir)) {
 }
 
 $javaTemplate = [System.IO.File]::ReadAllText((Join-Path $androidSrcDir 'MainActivity.java.template'), [System.Text.Encoding]::UTF8)
+$providerTemplate = [System.IO.File]::ReadAllText((Join-Path $androidSrcDir 'UpdateFileProvider.java.template'), [System.Text.Encoding]::UTF8)
 $manifestTemplate = [System.IO.File]::ReadAllText((Join-Path $androidSrcDir 'AndroidManifest.xml.template'), [System.Text.Encoding]::UTF8)
 $stylesXml = [System.IO.File]::ReadAllText((Join-Path $androidSrcDir 'styles.xml'), [System.Text.Encoding]::UTF8)
+
+if (-not $Version) {
+    $desktopPkgPath = Join-Path $projectRoot 'desktop\package.json'
+    if (Test-Path -LiteralPath $desktopPkgPath) {
+        $desktopPkg = [System.IO.File]::ReadAllText($desktopPkgPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+        $Version = [string]$desktopPkg.version
+    }
+}
+$Version = $Version.Trim().TrimStart('v', 'V')
+if ($Version -notmatch '^(\d+)\.(\d+)\.(\d+)$') {
+    throw "Versão inválida: '$Version'. Use o formato MAIOR.MENOR.CORRECAO (ex.: 1.0.5) ou informe -Version."
+}
+$VersionName = $Version
+$AndroidVersionCode = ([int]$Matches[1] * 1000000) + ([int]$Matches[2] * 10000) + ([int]$Matches[3] * 100)
+if ($AndroidVersionCode -lt 1) { throw "Versão inválida para versionCode: $Version" }
 
 $apps = @(
     [ordered]@{
         Key = 'pdv'
         Package = 'br.com.daggoquimica.pdv'
         Label = 'Daggo PDV'
-        VersionCode = 3
-        VersionName = '1.2'
         StartUrl = 'file:///android_asset/www/pdv.html'
         Icon = Join-Path $androidSrcDir 'icons\pdv-192.png'
         BaseName = 'Daggo-PDV'
+        UpdateAsset = 'Daggo-PDV.apk'
         MainHtml = 'pdv.html'
         Files = @('ia.css', 'ia.js', 'pwa-update.js', 'daggo-config.js', 'icon.svg', 'pdv.html', 'pdv.css', 'pdv.js', 'manifest-pdv.webmanifest')
         Dirs = @('assets', 'icons')
@@ -115,11 +131,10 @@ $apps = @(
         Key = 'entregas'
         Package = 'br.com.daggoquimica.entregas'
         Label = 'Daggo Entregas'
-        VersionCode = 2
-        VersionName = '1.1'
         StartUrl = 'file:///android_asset/www/entregador.html'
         Icon = Join-Path $androidSrcDir 'icons\entregas-192.png'
         BaseName = 'Daggo-Entregas'
+        UpdateAsset = 'Daggo-Entregas.apk'
         MainHtml = 'entregador.html'
         Files = @('ia.css', 'ia.js', 'pwa-update.js', 'daggo-config.js', 'icon.svg', 'entregador.html', 'entregador.css', 'entregador.js', 'manifest-entregador.webmanifest')
         Dirs = @('assets', 'icons', 'vendor\leaflet')
@@ -215,7 +230,7 @@ if (Test-Path -LiteralPath $buildRoot) { Remove-Item -LiteralPath $buildRoot -Re
 New-Item -ItemType Directory -Force -Path $buildRoot | Out-Null
 
 foreach ($app in $apps) {
-    Write-Host "`n=== Gerando $($app.BaseName) $($app.VersionName) (versionCode $($app.VersionCode)) ===" -ForegroundColor Cyan
+    Write-Host "`n=== Gerando $($app.BaseName) $VersionName (versionCode $AndroidVersionCode) ===" -ForegroundColor Cyan
     $work = Join-Path $buildRoot $app.Key
     $srcDir = Join-Path $work 'src'
     $classesDir = Join-Path $work 'classes'
@@ -235,7 +250,7 @@ foreach ($app in $apps) {
 
     # 2) recursos Android
     $manifestPath = Join-Path $work 'AndroidManifest.xml'
-    $manifest = $manifestTemplate.Replace('__PACKAGE__', $app.Package).Replace('__VERSION_CODE__', [string]$app.VersionCode).Replace('__VERSION_NAME__', $app.VersionName)
+    $manifest = $manifestTemplate.Replace('__PACKAGE__', $app.Package).Replace('__VERSION_CODE__', [string]$AndroidVersionCode).Replace('__VERSION_NAME__', $VersionName)
     [System.IO.File]::WriteAllText($manifestPath, $manifest, [System.Text.UTF8Encoding]::new($false))
     [System.IO.File]::WriteAllText((Join-Path $resDir 'values\styles.xml'), $stylesXml, [System.Text.UTF8Encoding]::new($false))
     $stringsXml = "<?xml version=`"1.0`" encoding=`"utf-8`"?>`r`n<resources>`r`n    <string name=`"app_name`">$($app.Label)</string>`r`n</resources>`r`n"
@@ -247,9 +262,12 @@ foreach ($app in $apps) {
     $javaDir = Join-Path $srcDir $subPath
     New-Item -ItemType Directory -Force -Path $javaDir | Out-Null
     $javaFile = Join-Path $javaDir 'MainActivity.java'
-    $javaSource = $javaTemplate.Replace('__PACKAGE__', $app.Package).Replace('__START_URL__', $app.StartUrl)
+    $javaSource = $javaTemplate.Replace('__PACKAGE__', $app.Package).Replace('__START_URL__', $app.StartUrl).Replace('__UPDATE_ASSET__', $app.UpdateAsset)
     [System.IO.File]::WriteAllText($javaFile, $javaSource, [System.Text.UTF8Encoding]::new($false))
-    Invoke-Checked -Exe $javac -Label 'javac' -Arguments @('-encoding', 'UTF-8', '-source', '8', '-target', '8', '-bootclasspath', $androidJar, '-classpath', $androidJar, '-d', $classesDir, $javaFile)
+    $providerFile = Join-Path $javaDir 'UpdateFileProvider.java'
+    $providerSource = $providerTemplate.Replace('__PACKAGE__', $app.Package)
+    [System.IO.File]::WriteAllText($providerFile, $providerSource, [System.Text.UTF8Encoding]::new($false))
+    Invoke-Checked -Exe $javac -Label 'javac' -Arguments @('-encoding', 'UTF-8', '-source', '8', '-target', '8', '-bootclasspath', $androidJar, '-classpath', $androidJar, '-d', $classesDir, $javaFile, $providerFile)
 
     # 4) compila recursos e monta APK base (sem dex)
     $resZip = Join-Path $work 'res.zip'
@@ -282,7 +300,7 @@ foreach ($app in $apps) {
     Invoke-Checked -Exe $apksigner -Label 'apksigner verify' -Arguments @('verify', '--verbose', '--print-certs', $signedApk) | Out-Null
 
     # 7) publica na pasta de instaladores
-    $versioned = Join-Path $OutputDir "$($app.BaseName)-$($app.VersionName).apk"
+    $versioned = Join-Path $OutputDir "$($app.BaseName)-$VersionName.apk"
     $latest = Join-Path $OutputDir "$($app.BaseName).apk"
     Copy-Item -LiteralPath $signedApk -Destination $versioned -Force
     Copy-Item -LiteralPath $signedApk -Destination $latest -Force

@@ -11,4 +11,5 @@ Thumbs.db
 print-atualizacao.png
 
 desktop/vrsApk/
+mobile-dist/
 *.apk
