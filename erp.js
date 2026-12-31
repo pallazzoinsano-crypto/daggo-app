@@ -10326,7 +10326,10 @@
         } catch {}
         if (versionInfo && versionInfo.githubRepo) {
           setStatus('Baixando atualização do GitHub...', '#f6c26b');
-          const ur = await fetch('/api/app/update', { method: 'POST' });
+          const ur = await fetch('/api/app/update', {
+            method: 'POST',
+            headers: state.token ? { 'x-admin-token': state.token } : {}
+          });
           const ud = await ur.json().catch(() => ({}));
           if (!ur.ok || !ud.ok) throw new Error(ud.error || 'Falha ao baixar/instalar atualização.');
           setStatus('Atualização instalada. Reiniciando...', '#9ad29a');

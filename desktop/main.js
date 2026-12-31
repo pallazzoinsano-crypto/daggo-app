@@ -221,6 +221,38 @@ function waitForServer(url, timeoutMs = 20000) {
   });
 }
 
+// Consulta rápida em /api/health para saber se já existe um servidor na porta.
+function probeServer(port) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      resolve(value);
+    };
+    const req = http.get(`http://localhost:${port}/api/health`, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { body += chunk; if (body.length > 16384) req.destroy(); });
+      res.on('end', () => {
+        let data = null;
+        try { data = JSON.parse(body); } catch {}
+        finish({ status: res.statusCode, data });
+      });
+    });
+    req.on('error', () => finish(null));
+    req.setTimeout(1500, () => { req.destroy(); finish(null); });
+  });
+}
+
+function samePath(a, b) {
+  try {
+    return path.resolve(String(a || '')).toLowerCase() === path.resolve(String(b || '')).toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 async function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1360,
@@ -258,15 +290,49 @@ if (gotSingleInstanceLock) {
       console.warn(`[desktop] .env não encontrado em ${runtime.envFile}. O ERP abrirá sem as configurações/integrações desse arquivo.`);
     }
 
+    // Não se conecta a um servidor alheio que já esteja na mesma porta (ex.:
+    // servidor de desenvolvimento com outra pasta de dados). Isso evita abrir
+    // o app instalado mostrando dados de outra pasta ou sem gravar onde deveria.
+    const alreadyRunning = await probeServer(PORT);
+    if (alreadyRunning) {
+      const otherDir = alreadyRunning.data && alreadyRunning.data.dataDir ? alreadyRunning.data.dataDir : '';
+      dialog.showErrorBox(
+        'Daggo ERP',
+        `Já existe outro Daggo (ou servidor de desenvolvimento) usando a porta ${PORT}.\n\n` +
+        'Feche o outro programa/servidor e abra o Daggo ERP novamente.' +
+        (otherDir ? `\n\nPasta de dados do servidor que está aberto:\n${otherDir}` : '')
+      );
+      app.quit();
+      return;
+    }
+
     startServer(runtime);
+    let serverReady = false;
     try {
       await waitForServer(`http://localhost:${PORT}/api/health`);
+      serverReady = true;
     } catch (err) {
       console.error('[desktop]', err.message);
       dialog.showErrorBox(
         'Daggo ERP',
         'O servidor interno não iniciou. Feche o programa, confira se nenhum outro Daggo/ERP está aberto usando a porta 3000 e tente novamente.'
       );
+    }
+    if (!serverReady) {
+      app.quit();
+      return;
+    }
+    const health = await probeServer(PORT);
+    const activeDataDir = health && health.data && health.data.dataDir ? health.data.dataDir : '';
+    if (app.isPackaged && activeDataDir && runtime.env.DAGGO_DATA_DIR && !samePath(activeDataDir, runtime.env.DAGGO_DATA_DIR)) {
+      dialog.showErrorBox(
+        'Daggo ERP',
+        'O servidor que respondeu na porta está usando outra pasta de dados.\n\n' +
+        `Esperada: ${runtime.env.DAGGO_DATA_DIR}\nEm uso: ${activeDataDir}\n\n` +
+        'Feche o outro Daggo/servidor e abra o Daggo ERP novamente.'
+      );
+      app.quit();
+      return;
     }
     await createWindow();
     setupAutoUpdater();

@@ -33,7 +33,8 @@ import {
   getFinance,
   saveFinance,
   getErp,
-  saveErp
+  saveErp,
+  dataDirInfo
 } from './store.mjs';
 import { findOrCreateCustomer, createPayment, createBoletoPayment, getIdentificationField, getPixQrCode, getPayment, AsaasError } from './asaas.mjs';
 import { buildWhatsAppMessage, buildCustomerThankYouMessage, buildEmailText } from './message.mjs';
@@ -4718,6 +4719,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/app/update') {
+      // Atualizar arquivos do servidor é operação administrativa.
+      verifyAdmin(req);
       const { local, repo, branch, token } = await getGithubUpdateConfig();
       if (!repo) { json(res, 400, { ok:false, error: 'Reposit?rio GitHub n?o configurado. Configure APP_GITHUB_REPO em Configura??es > Chaves / Integra??es.' }); return; }
       try {
@@ -4782,7 +4785,8 @@ const server = http.createServer(async (req, res) => {
         iaConfigurada: Boolean(AI_API_KEY),
         nuvemshopConfigurado: Boolean(process.env.NUVEMSHOP_TOKEN || process.env.NUVEMSHOP_STORE_ID),
         efiConfigurado: Boolean((process.env.EFI_CLIENT_ID || process.env.EFI_CLIENT_SECRET) && (process.env.EFI_CERT_PATH || process.env.EFI_CERT_BASE64)),
-        armazenamento: storeInfo().type
+        armazenamento: storeInfo().type,
+        dataDir: dataDirInfo().dir
       });
       return;
     }
@@ -5461,6 +5465,11 @@ const server = http.createServer(async (req, res) => {
     if (error instanceof AsaasError) {
       console.error(`[erro] ${error.message}`);
       json(res, error.status, { error: error.message });
+      return;
+    }
+    if (error && error.code === 'DAGGO_DATA_INVALID') {
+      console.error('[dados]', error.message);
+      json(res, 500, { error: 'Arquivo de dados inválido ou corrompido. Restaure o backup (.bak) da pasta de dados e tente novamente.' });
       return;
     }
     console.error('[erro]', error);

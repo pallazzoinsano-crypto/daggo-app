@@ -24,6 +24,85 @@ const PHOTOS_REDIS_KEY = process.env.PHOTOS_REDIS_KEY || 'daggo:photos';
 const CUSTOMERS_REDIS_KEY = process.env.CUSTOMERS_REDIS_KEY || 'daggo:customers';
 const useRedis = Boolean(UPSTASH_URL && UPSTASH_TOKEN);
 
+// ---------- Gravação segura (atômica, com backup) ----------
+// Grava num arquivo temporário, força o disco e troca de uma vez; guarda a
+// versão anterior válida em .bak para recuperação em caso de queda de energia.
+const writeJsonAtomic = async (file, data) => {
+  const dir = path.dirname(file);
+  await fs.mkdir(dir, { recursive: true });
+  const json = JSON.stringify(data, null, 2);
+  const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
+  const bak = `${file}.bak`;
+  let handle = null;
+  try {
+    handle = await fs.open(tmp, 'w');
+    await handle.writeFile(json, 'utf8');
+    await handle.sync();
+    await handle.close();
+    handle = null;
+    try {
+      const current = await fs.readFile(file, 'utf8');
+      JSON.parse(current);
+      await fs.writeFile(bak, current, 'utf8');
+    } catch { /* arquivo novo ou inválido: preserva o .bak anterior se houver */ }
+    await fs.rename(tmp, file);
+  } catch (err) {
+    if (handle) { try { await handle.close(); } catch {} }
+    try { await fs.unlink(tmp); } catch {}
+    throw err;
+  }
+};
+
+// Lê um JSON de dados. Retorna undefined somente quando o arquivo não existe.
+// Se existe mas está corrompido, tenta recuperar o .bak e, sem backup válido,
+// lança erro: devolver vazio faria o próximo salvamento apagar os dados bons.
+const readJsonSafe = async (file) => {
+  let raw;
+  try {
+    raw = await fs.readFile(file, 'utf8');
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return undefined;
+    throw err;
+  }
+  try {
+    return JSON.parse(raw);
+  } catch (parseErr) {
+    try {
+      const bakRaw = await fs.readFile(`${file}.bak`, 'utf8');
+      const recovered = JSON.parse(bakRaw);
+      console.error(`[store] ${path.basename(file)} inválido; recuperado do backup ${path.basename(file)}.bak`);
+      return recovered;
+    } catch {
+      const err = new Error(`Arquivo de dados inválido: ${file}. Restaure o .bak ou corrija o JSON antes de continuar.`);
+      err.code = 'DAGGO_DATA_INVALID';
+      err.cause = parseErr;
+      throw err;
+    }
+  }
+};
+
+const ensureArray = (data, file) => {
+  if (Array.isArray(data)) return data;
+  const err = new Error(`Arquivo de dados inválido (esperado lista): ${file}`);
+  err.code = 'DAGGO_DATA_INVALID';
+  throw err;
+};
+
+export const dataDirInfo = () => ({
+  dir: DATA_DIR,
+  redis: useRedis,
+  files: {
+    orders: FILE,
+    videos: VIDEOS_FILE,
+    photos: PHOTOS_FILE,
+    customers: CUSTOMERS_FILE,
+    sales: SALES_FILE,
+    products: PRODUCTS_FILE,
+    finance: FIN_FILE,
+    erp: ERP_FILE
+  }
+});
+
 const redis = async (command) => {
   const response = await fetch(UPSTASH_URL, {
     method: 'POST',
@@ -45,13 +124,9 @@ const loadAll = async () => {
     const raw = await redis(['GET', REDIS_KEY]);
     return raw ? JSON.parse(raw) : [];
   }
-  try {
-    const raw = await fs.readFile(FILE, 'utf8');
-    const data = JSON.parse(raw);
-    return Array.isArray(data) ? data : [];
-  } catch {
-    return [];
-  }
+  const data = await readJsonSafe(FILE);
+  if (data === undefined) return [];
+  return ensureArray(data, FILE);
 };
 
 const saveAll = async (orders) => {
@@ -59,8 +134,7 @@ const saveAll = async (orders) => {
     await redis(['SET', REDIS_KEY, JSON.stringify(orders)]);
     return;
   }
-  await fs.mkdir(path.dirname(FILE), { recursive: true });
-  await fs.writeFile(FILE, JSON.stringify(orders, null, 2), 'utf8');
+  await writeJsonAtomic(FILE, orders);
 };
 
 export const storeInfo = () => ({ type: useRedis ? 'upstash' : 'arquivo', file: useRedis ? null : FILE });
@@ -116,12 +190,9 @@ const normalizeVideoList = (data) => {
 };
 
 const loadVideosFile = async () => {
-  try {
-    const raw = await fs.readFile(VIDEOS_FILE, 'utf8');
-    return normalizeVideoList(JSON.parse(raw));
-  } catch {
-    return [];
-  }
+  const data = await readJsonSafe(VIDEOS_FILE);
+  if (data === undefined) return [];
+  return normalizeVideoList(ensureArray(data, VIDEOS_FILE));
 };
 
 export const getVideos = async () => {
@@ -143,8 +214,7 @@ export const saveVideos = async (videos) => {
     await redis(['SET', VIDEOS_REDIS_KEY, JSON.stringify(safeVideos)]);
     return safeVideos;
   }
-  await fs.mkdir(path.dirname(VIDEOS_FILE), { recursive: true });
-  await fs.writeFile(VIDEOS_FILE, JSON.stringify(safeVideos, null, 2), 'utf8');
+  await writeJsonAtomic(VIDEOS_FILE, safeVideos);
   return safeVideos;
 };
 
@@ -172,12 +242,9 @@ const normalizePhotoList = (data) => {
 };
 
 const loadPhotosFile = async () => {
-  try {
-    const raw = await fs.readFile(PHOTOS_FILE, 'utf8');
-    return normalizePhotoList(JSON.parse(raw));
-  } catch {
-    return [];
-  }
+  const data = await readJsonSafe(PHOTOS_FILE);
+  if (data === undefined) return [];
+  return normalizePhotoList(ensureArray(data, PHOTOS_FILE));
 };
 
 export const getPhotos = async () => {
@@ -199,8 +266,7 @@ export const savePhotos = async (photos) => {
     await redis(['SET', PHOTOS_REDIS_KEY, JSON.stringify(safePhotos)]);
     return safePhotos;
   }
-  await fs.mkdir(path.dirname(PHOTOS_FILE), { recursive: true });
-  await fs.writeFile(PHOTOS_FILE, JSON.stringify(safePhotos, null, 2), 'utf8');
+  await writeJsonAtomic(PHOTOS_FILE, safePhotos);
   return safePhotos;
 };
 
@@ -239,12 +305,9 @@ const normalizeCustomerList = (data) => {
 };
 
 const loadCustomersFile = async () => {
-  try {
-    const raw = await fs.readFile(CUSTOMERS_FILE, 'utf8');
-    return normalizeCustomerList(JSON.parse(raw));
-  } catch {
-    return [];
-  }
+  const data = await readJsonSafe(CUSTOMERS_FILE);
+  if (data === undefined) return [];
+  return normalizeCustomerList(ensureArray(data, CUSTOMERS_FILE));
 };
 
 export const getCustomers = async () => {
@@ -266,8 +329,7 @@ export const saveCustomers = async (customers) => {
     await redis(['SET', CUSTOMERS_REDIS_KEY, JSON.stringify(safeCustomers)]);
     return safeCustomers;
   }
-  await fs.mkdir(path.dirname(CUSTOMERS_FILE), { recursive: true });
-  await fs.writeFile(CUSTOMERS_FILE, JSON.stringify(safeCustomers, null, 2), 'utf8');
+  await writeJsonAtomic(CUSTOMERS_FILE, safeCustomers);
   return safeCustomers;
 };
 
@@ -351,12 +413,9 @@ const normalizeSaleList = (data) => {
 };
 
 const loadSalesFile = async () => {
-  try {
-    const raw = await fs.readFile(SALES_FILE, 'utf8');
-    return normalizeSaleList(JSON.parse(raw));
-  } catch {
-    return [];
-  }
+  const data = await readJsonSafe(SALES_FILE);
+  if (data === undefined) return [];
+  return normalizeSaleList(ensureArray(data, SALES_FILE));
 };
 
 export const getSales = async () => {
@@ -374,8 +433,7 @@ export const saveSales = async (sales) => {
     await redis(['SET', SALES_REDIS_KEY, JSON.stringify(safe)]);
     return safe;
   }
-  await fs.mkdir(path.dirname(SALES_FILE), { recursive: true });
-  await fs.writeFile(SALES_FILE, JSON.stringify(safe, null, 2), 'utf8');
+  await writeJsonAtomic(SALES_FILE, safe);
   return safe;
 };
 
@@ -443,12 +501,9 @@ const normalizeProductList = (data) => {
 };
 
 const loadProductsFile = async () => {
-  try {
-    const raw = await fs.readFile(PRODUCTS_FILE, 'utf8');
-    return normalizeProductList(JSON.parse(raw));
-  } catch {
-    return [];
-  }
+  const data = await readJsonSafe(PRODUCTS_FILE);
+  if (data === undefined) return null;
+  return normalizeProductList(ensureArray(data, PRODUCTS_FILE));
 };
 
 export const getProducts = async (seed = []) => {
@@ -462,7 +517,7 @@ export const getProducts = async (seed = []) => {
     return seeded;
   }
   const existing = await loadProductsFile();
-  if (existing.length) return existing;
+  if (existing && existing.length) return existing;
   const seeded = normalizeProductList(seed);
   if (seeded.length) await saveProducts(seeded);
   return seeded;
@@ -474,8 +529,7 @@ export const saveProducts = async (products) => {
     await redis(['SET', PRODUCTS_REDIS_KEY, JSON.stringify(safe)]);
     return safe;
   }
-  await fs.mkdir(path.dirname(PRODUCTS_FILE), { recursive: true });
-  await fs.writeFile(PRODUCTS_FILE, JSON.stringify(safe, null, 2), 'utf8');
+  await writeJsonAtomic(PRODUCTS_FILE, safe);
   return safe;
 };
 
@@ -611,8 +665,9 @@ const normalizeFinance = (data) => {
 };
 
 const loadFinanceFile = async () => {
-  try { return normalizeFinance(JSON.parse(await fs.readFile(FIN_FILE, 'utf8'))); }
-  catch { return defaultFinance(); }
+  const data = await readJsonSafe(FIN_FILE);
+  if (data === undefined) return null;
+  return normalizeFinance(data);
 };
 
 export const getFinance = async () => {
@@ -626,9 +681,10 @@ export const getFinance = async () => {
     try { return normalizeFinance(JSON.parse(raw)); } catch { return defaultFinance(); }
   }
   const data = await loadFinanceFile();
-  // ensure file exists on first run
-  try { await fs.access(FIN_FILE); } catch { await saveFinance(data); }
-  return data;
+  if (data) return data;
+  const seeded = defaultFinance();
+  await saveFinance(seeded);
+  return seeded;
 };
 
 export const saveFinance = async (data) => {
@@ -637,8 +693,7 @@ export const saveFinance = async (data) => {
     await redis(['SET', FIN_REDIS_KEY, JSON.stringify(safe)]);
     return safe;
   }
-  await fs.mkdir(path.dirname(FIN_FILE), { recursive: true });
-  await fs.writeFile(FIN_FILE, JSON.stringify(safe, null, 2), 'utf8');
+  await writeJsonAtomic(FIN_FILE, safe);
   return safe;
 };
 
@@ -861,7 +916,7 @@ const normalizeErp = (data) => {
     users: clean(d.users, (u,i)=>({ id:erpStr(u?.id,80)||('usr-'+(i+1)), name:erpStr(u?.name||u?.nome,120), role:erpStr(u?.role||'usuario',30)||'usuario', pin:erpStr(u?.pin,20), permissions:asArr(u?.permissions).map(p=>erpStr(p,60)).filter(Boolean), shifts:asArr(u?.shifts), active:u?.active!==false })).filter(x=>x.name),
     brands: clean(d.brands, (b,i)=>({ id:erpStr(b?.id,80)||('brand-'+(i+1)), name:erpStr(b?.name||b?.nome,120), active:b?.active!==false })).filter(x=>x.name),
     groups: clean(d.groups, (g,i)=>({ id:erpStr(g?.id,80)||('group-'+(i+1)), name:erpStr(g?.name||g?.nome,120), active:g?.active!==false })).filter(x=>x.name),
-    products: clean(d.products, (p,i)=>({ id:erpStr(p?.id,80)||('prd-'+(i+1)), code:erpStr(p?.code||p?.codigo,40), name:erpStr(p?.name||p?.nome,160), type:erpStr(p?.type||'simples',20), brandId:erpStr(p?.brandId,80), groupId:erpStr(p?.groupId,80), unitId:erpStr(p?.unitId,80), gradeId:erpStr(p?.gradeId,80), cost:erpNum(p?.cost||p?.custo), price:erpNum(p?.price||p?.preco), promoPrice:erpNum(p?.promoPrice||p?.precoPromocional), wholesalePrice:erpNum(p?.wholesalePrice||p?.precoAtacado), wholesaleMinQty:Math.max(0,erpNum(p?.wholesaleMinQty||p?.qtdAtacado)), stock:erpNum(p?.stock||p?.estoque), minStock:erpNum(p?.minStock||p?.estoqueMinimo), active:p?.active!==false, productionStock:p?.productionStock===true })).filter(x=>x.name),
+    products: clean(d.products, (p,i)=>({ id:erpStr(p?.id,80)||('prd-'+(i+1)), code:erpStr(p?.code||p?.codigo,40), name:erpStr(p?.name||p?.nome,160), type:erpStr(p?.type||'simples',20), brandId:erpStr(p?.brandId,80), groupId:erpStr(p?.groupId,80), unitId:erpStr(p?.unitId,80), gradeId:erpStr(p?.gradeId,80), cost:erpNum(p?.cost||p?.custo), price:erpNum(p?.price||p?.preco), promoPrice:erpNum(p?.promoPrice||p?.precoPromocional), wholesalePrice:erpNum(p?.wholesalePrice||p?.precoAtacado), wholesaleMinQty:Math.max(0,erpNum(p?.wholesaleMinQty||p?.qtdAtacado)), stock:erpNum(p?.stock||p?.estoque), minStock:erpNum(p?.minStock||p?.estoqueMinimo), image:erpStr(p?.image||p?.imagem||p?.photo||p?.foto,500), active:p?.active!==false, productionStock:p?.productionStock===true })).filter(x=>x.name),
     priceTables: clean(d.priceTables, (t,i)=>({ id:erpStr(t?.id,80)||('pt-'+(i+1)), name:erpStr(t?.name||t?.nome,120), calcType:erpStr(t?.calcType,40)||'percentual', percent:erpNum(t?.percent), items:asArr(t?.items), active:t?.active!==false })).filter(x=>x.name),
     stockMoves: clean(d.stockMoves, (m,i)=>({ id:erpStr(m?.id,80)||('mov-'+(i+1)), date:erpStr(m?.date||m?.data,10), type:erpStr(m?.type||m?.tipo,20), productCode:erpStr(m?.productCode||m?.codigo,40), productName:erpStr(m?.productName||m?.produto,160), qty:erpNum(m?.qty||m?.quantidade), fromLocation:erpStr(m?.fromLocation,80), toLocation:erpStr(m?.toLocation,80), note:erpStr(m?.note||m?.observacao,500), user:erpStr(m?.user||'',80) })),
     preSales: clean(d.preSales, (p,i)=>({ id:erpStr(p?.id,80)||('pv-'+(i+1)), date:erpStr(p?.date||p?.data,10), customer:erpStr(p?.customer||p?.cliente,120), phone:erpStr(p?.phone||p?.telefone,40), seller:erpStr(p?.seller||p?.vendedor,120), status:erpStr(p?.status||'orcamento',30), total:erpNum(p?.total), items:asArr(p?.items), note:erpStr(p?.note||p?.observacao,500), method:erpStr(p?.method||p?.formaPagamento||'',40), saleId:erpStr(p?.saleId||'',80), origin:erpStr(p?.origin||p?.origem||'',30), payment:(p?.payment && typeof p.payment==='object')?p.payment:(typeof p?.payment==='string'?p.payment:''), charge:(p?.charge && typeof p.charge==='object')?p.charge:null, createdAt:erpStr(p?.createdAt||'',40), paidAt:erpStr(p?.paidAt||'',40), paymentConfirmedAt:erpStr(p?.paymentConfirmedAt||'',40) })),
@@ -882,8 +937,9 @@ const normalizeErp = (data) => {
 };
 
 const loadErpFile = async () => {
-  try { return normalizeErp(JSON.parse(await fs.readFile(ERP_FILE,'utf8'))); }
-  catch { return defaultErp(); }
+  const data = await readJsonSafe(ERP_FILE);
+  if (data === undefined) return null;
+  return normalizeErp(data);
 };
 
 export const getErp = async () => {
@@ -893,14 +949,15 @@ export const getErp = async () => {
     try { return normalizeErp(JSON.parse(raw)); } catch { return defaultErp(); }
   }
   const data = await loadErpFile();
-  try { await fs.access(ERP_FILE); } catch { await saveErp(data); }
-  return data;
+  if (data) return data;
+  const seeded = defaultErp();
+  await saveErp(seeded);
+  return seeded;
 };
 
 export const saveErp = async (data) => {
   const safe = normalizeErp(data);
   if (useRedis) { await redis(['SET', ERP_REDIS_KEY, JSON.stringify(safe)]); return safe; }
-  await fs.mkdir(path.dirname(ERP_FILE), { recursive: true });
-  await fs.writeFile(ERP_FILE, JSON.stringify(safe, null, 2), 'utf8');
+  await writeJsonAtomic(ERP_FILE, safe);
   return safe;
 };

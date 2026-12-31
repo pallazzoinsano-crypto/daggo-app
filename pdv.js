@@ -1001,6 +1001,17 @@
     return `<span class="${cls}${extra}">Estoque: ${fmtQty(stock)} ${escapeHtml(p.unit || 'Un')}</span>`;
   }
 
+  // No APK (arquivo local file://) as fotos ficam no servidor do PC, em
+  // /fotos-produtos/...; no navegador/PC o caminho relativo já funciona.
+  function productImageUrl(image) {
+    const raw = String(image || '').trim();
+    if (!raw) return '';
+    if (!/^(https?:|data:|blob:)/i.test(raw) && window.DAGGO_APK && window.DAGGO_SERVER) {
+      return String(window.DAGGO_SERVER).replace(/\/+$/, '') + '/' + raw.replace(/^\/+/, '');
+    }
+    return raw;
+  }
+
   function productCard(p) {
     const sp = productPriceDisplay(p);
     const wholesale = p.wholesalePrice > 0 && p.wholesaleMinQty > 0
@@ -1008,7 +1019,7 @@
       : '';
     return `<div class="prod-card" role="button" tabindex="0" data-add-code="${escapeHtml(p.code)}" data-add-name="${escapeHtml(p.name)}" aria-label="Adicionar ${escapeHtml(p.name)}">
       ${sp.old ? '<span class="promo-tag">OFERTA</span>' : ''}
-      <div class="prod-thumb">${p.image ? `<img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" loading="lazy" style="width:100%;height:100%;object-fit:contain;display:block;background:#fff;">` : `<span class="mi">inventory_2</span>`}</div>
+      <div class="prod-thumb">${p.image ? `<img src="${escapeHtml(productImageUrl(p.image))}" alt="${escapeHtml(p.name)}" loading="lazy" style="width:100%;height:100%;object-fit:contain;display:block;background:#fff;">` : `<span class="mi">inventory_2</span>`}</div>
       <div class="prod-main">
         <span class="prod-name">${escapeHtml(p.name)}</span>
         <span class="prod-code">${escapeHtml(p.code || 'Sem código')}</span>
@@ -1024,7 +1035,7 @@
   function productRow(p) {
     const sp = productPriceDisplay(p);
     return `<button type="button" class="prod-row" data-add-code="${escapeHtml(p.code)}" data-add-name="${escapeHtml(p.name)}" aria-label="Adicionar ${escapeHtml(p.name)}">
-      <span class="pr-thumb">${p.image ? `<img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" loading="lazy" style="width:100%;height:100%;object-fit:contain;display:block;background:#fff;">` : `<span class="mi">inventory_2</span>`}</span>
+      <span class="pr-thumb">${p.image ? `<img src="${escapeHtml(productImageUrl(p.image))}" alt="${escapeHtml(p.name)}" loading="lazy" style="width:100%;height:100%;object-fit:contain;display:block;background:#fff;">` : `<span class="mi">inventory_2</span>`}</span>
       <span class="pr-info">
         <span class="pr-name">${escapeHtml(p.name)}</span>
         <span class="pr-code">${escapeHtml(p.code || 'Sem código')}</span>
