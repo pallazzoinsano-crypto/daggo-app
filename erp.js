@@ -148,7 +148,7 @@
         const timer = setTimeout(() => ctrl.abort(), 1200);
         const res = await fetch(base + '/api/erp', { method: 'GET', signal: ctrl.signal });
         clearTimeout(timer);
-        if (res.ok || res.status === 401 || res.status === 403) { state.apiBase = base; return base; }
+        if (res.ok || res.status === 401 || res.status === 403 || res.status === 503) { state.apiBase = base; return base; }
       } catch { /* tenta a próxima porta */ }
     }
     return 'http://localhost:3000';
@@ -10146,20 +10146,24 @@
   function showErpAccessError(err) {
     const status = Number(err && err.status) || 0;
     const authError = status === 401 || status === 403;
+    const configError = status === 503;
     const isFile = window.location.protocol === 'file:';
     return new Promise((resolve) => {
       const wrap = document.createElement('div');
       wrap.id = 'erpAccessGate';
       wrap.style.cssText = 'position:fixed;inset:0;background:rgba(15,15,15,.72);display:flex;align-items:center;justify-content:center;z-index:90;padding:16px;';
-      const title = authError ? 'Acesso ao servidor negado' : 'Não foi possível conectar ao servidor';
+      const title = authError ? 'Acesso ao servidor negado' : configError ? 'Token administrativo não configurado' : 'Não foi possível conectar ao servidor';
       const message = authError
         ? 'O servidor recusou o token administrativo. Informe o token correto (definido em VIDEOS_ADMIN_TOKEN no .env do PC) para abrir o sistema.'
-        : (isFile
-          ? 'O sistema foi aberto direto do arquivo (file://). Abra pelo endereço do servidor, por exemplo <a href="http://localhost:3109/erp.html" style="color:#c65a1e;font-weight:700">http://localhost:3109/erp.html</a>, com o servidor rodando.'
-          : 'Verifique se o servidor está rodando no PC e tente novamente.');
+        : configError
+          ? 'O servidor está rodando, mas falta configurar o token administrativo (VIDEOS_ADMIN_TOKEN) no arquivo .env. No aplicativo do PC, o arquivo deve ficar em <strong>%APPDATA%\\Daggo ERP\\.env</strong> (por exemplo, C:\\Users\\&lt;seu usuário&gt;\\AppData\\Roaming\\Daggo ERP\\.env). Depois de ajustar, reabra o aplicativo ou clique em Tentar novamente.'
+          : (isFile
+            ? 'O sistema foi aberto direto do arquivo (file://). Abra pelo endereço do servidor, por exemplo <a href="http://localhost:3109/erp.html" style="color:#c65a1e;font-weight:700">http://localhost:3109/erp.html</a>, com o servidor rodando.'
+            : 'Verifique se o servidor está rodando no PC e tente novamente.');
       wrap.innerHTML = `<div style="width:min(460px,100%);background:#fff;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.35);padding:22px 20px;font-family:inherit;">
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><span class="mi" style="font-size:28px;color:#c65a1e">${authError ? 'key' : 'cloud_off'}</span><h2 style="margin:0;font-size:20px">${esc(title)}</h2></div>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><span class="mi" style="font-size:28px;color:#c65a1e">${authError || configError ? 'key' : 'cloud_off'}</span><h2 style="margin:0;font-size:20px">${esc(title)}</h2></div>
         <p style="margin:0 0 14px;color:#555;line-height:1.45">${message}</p>
+        ${configError && err && err.message ? `<p style="margin:0 0 14px;color:#777;font-size:13px">Detalhe do servidor: ${esc(err.message)}</p>` : ''}
         ${authError ? '<p style="margin:0 0 14px;color:#777;font-size:13px">Marque <strong>Memorizar senha</strong> para não precisar digitar o token de novo.</p>' : ''}
         <div style="display:flex;gap:10px;flex-wrap:wrap">
           ${authError ? '<button class="btn primary" type="button" id="erpAccessToken"><span class="mi">key</span>Informar token</button>' : ''}
