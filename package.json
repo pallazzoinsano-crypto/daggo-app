@@ -1,37 +1,72 @@
 {
-  "name": "daggoapp",
-  "version": "1.0.0",
-  "description": "Sistema Daggo Química",
+  "name": "daggo-quimica-erp",
+  "version": "1.0.4",
+  "private": true,
+  "description": "Aplicativo nativo (Desktop) da Daggo Química - servidor + ERP, PDV e Entregador.",
+  "author": "Daggo Química",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win --publish never"
+    "dist": "electron-builder --win nsis --publish never"
   },
-  "keywords": [],
-  "author": "Thalles",
-  "license": "ISC",
-  "type": "commonjs",
   "devDependencies": {
     "electron": "^45.8.2",
-    "electron-builder": "^26.0.0"
+    "electron-builder": "^26.0.0",
+    "playwright": "^1.66.1"
   },
   "build": {
-    "appId": "br.com.daggoquimica.app",
-    "productName": "Daggo Química",
+    "appId": "br.com.daggoquimica.erp",
+    "productName": "Daggo ERP",
+    "asar": true,
+    "directories": {
+      "output": "dist"
+    },
     "files": [
       "main.js",
-      "index.html",
-      "package.json"
+      "package.json",
+      "backend/**/*",
+      "*.html",
+      "*.js",
+      "*.css",
+      "*.svg",
+      "*.webmanifest",
+      "assets/**/*",
+      "fotos/**/*"
     ],
     "win": {
-      "target": "nsis"
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Daggo-ERP-Setup-${version}.${ext}",
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
+      "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Daggo Química"
+      "shortcutName": "Daggo ERP",
+      "deleteAppDataOnUninstall": false
     }
-  }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pallazzoinsano-crypto/daggo-app.git"
+  },
+  "keywords": [],
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/pallazzoinsano-crypto/daggo-app/issues"
+  },
+  "homepage": "https://github.com/pallazzoinsano-crypto/daggo-app#readme"
 }

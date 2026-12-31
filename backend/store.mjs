@@ -750,6 +750,7 @@ const defaultErp = () => ({
   loyaltyRules: [],
   rewards: [],
   redemptions: [],
+  loyaltyEvents: [],
   companies: [
     { id:'emp-1', name:'Daggo Química', cnpj:'', city:'Governador Valadares', state:'MG', active:true }
   ],
@@ -802,7 +803,7 @@ const GENERIC_ERP_ARRAYS = [
   'stockLocations','stockEntries','manifestos','productions','productionInputs','productionFormulas','stockBalances','multiStocks','fiscalDocs','invoiceSeries',
   'marketplaces','paymentMethods','paymentTerms','cardOperators','commissionGroups','bankAccounts',
   'financeCategories','costCenters','cashMovements','boletos','inutilizations','savedReports','remittances','boletoConciliations',
-  'deliveryRates','deliveries','driverActionLog','catalogOrders','loyaltyRules','rewards','redemptions','companies','veloInvoices',
+  'deliveryRates','deliveries','driverActionLog','catalogOrders','loyaltyRules','rewards','redemptions','loyaltyEvents','companies','veloInvoices',
   'xmlEmails','osStatuses','services','asaasAccounts','asaasTickets','nuvemshopOrders','nuvemshopStock',
   'nuvemshopCategories','customFields','fiscalFiles','importLogs'
 ];

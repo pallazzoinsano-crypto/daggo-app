@@ -17,7 +17,7 @@
     entregador: 'Olá! Sou a Daggo IA. Posso informar suas entregas, a origem da rota e como finalizar cada entrega.'
   };
   const DEFAULT_SUGGESTIONS = {
-    erp: ['Resumo do dia', 'Vendas de hoje', 'Vendas do mês', 'Estoque baixo', 'Contas a receber vencidas', 'Contas a pagar', 'Entregas em rota', 'Produtos mais vendidos', 'Últimas vendas'],
+    erp: ['Resumo do dia', 'Vendas de hoje', 'Vendas do mês', 'Estoque baixo', 'Contas a receber vencidas', 'Contas a pagar', 'Entregas em rota', 'Produtos mais vendidos', 'Últimas vendas', 'Fechamento de caixa', 'Clientes inativos', 'Margem de lucro', 'Suporte'],
     pdv: ['Minhas vendas de hoje', 'Quantos produtos tem no catálogo?', 'Como faço uma venda?'],
     entregador: ['Quantas entregas tenho?', 'Onde fica a fábrica?', 'Como finalizo uma entrega?']
   };
@@ -209,13 +209,14 @@
     input.value = '';
     sendBtn.disabled = true;
     addMessage('user', esc(text).replace(/\n/g, '<br>'));
+    const previous = history.slice(-8);
     history.push({ role: 'user', content: text });
     const wait = addMessage('bot', '<div class="dgia-dots"><i></i><i></i><i></i></div>');
     try {
       const res = await fetch(apiBase() + '/api/assistant/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', [auth.header]: auth.token },
-        body: JSON.stringify({ message: text, app, screen: getContext() }),
+        body: JSON.stringify({ message: text, app, screen: getContext(), history: previous }),
         cache: 'no-store'
       });
       const data = await res.json().catch(() => null);
@@ -250,7 +251,11 @@
     }
   }
 
-  window.DaggoIA = { refresh: refreshAuth, open: () => setOpen(true), close: () => setOpen(false) };
+  window.DaggoIA = {
+    refresh: refreshAuth,
+    open: () => { try { build(); } catch { /* ignore */ } setOpen(true); },
+    close: () => setOpen(false)
+  };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', refreshAuth);
   else refreshAuth();
 })();

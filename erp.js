@@ -37,7 +37,7 @@
     ui: {},
     renderSeq: 0,
     openRoots: new Set(),
-    menuOpen: window.innerWidth > 820
+    menuOpen: window.innerWidth > 900
   };
 
   // ---------- Utilidades ----------
@@ -136,12 +136,29 @@
   function toCSV(headers, rows) { return '\uFEFF' + headers.map(csvCell).join(';') + '\r\n' + rows.map((r) => r.map(csvCell).join(';')).join('\r\n'); }
 
   // ---------- API ----------
-  function apiBase() { return window.location.protocol === 'file:' ? 'http://localhost:3000' : window.location.origin; }
+  function apiBase() { return window.location.protocol === 'file:' ? (state.apiBase || 'http://localhost:3000') : window.location.origin; }
+  async function resolveApiBase() {
+    if (window.location.protocol !== 'file:') return window.location.origin;
+    if (state.apiBase) return state.apiBase;
+    // Aberto direto pelo arquivo (file://): descobre em qual porta o servidor local está rodando.
+    for (const port of [3000, 3109]) {
+      const base = `http://localhost:${port}`;
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 1200);
+        const res = await fetch(base + '/api/erp', { method: 'GET', signal: ctrl.signal });
+        clearTimeout(timer);
+        if (res.ok || res.status === 401 || res.status === 403) { state.apiBase = base; return base; }
+      } catch { /* tenta a próxima porta */ }
+    }
+    return 'http://localhost:3000';
+  }
   async function api(path, options = {}) {
     const headers = { ...(options.headers || {}) };
     if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
     if (state.token) headers['x-admin-token'] = state.token;
-    const res = await fetch(apiBase() + path, { ...options, headers });
+    const base = await resolveApiBase();
+    const res = await fetch(base + path, { ...options, headers });
     const data = await res.json().catch(() => null);
     if (!res.ok) {
       const err = new Error((data && data.error) || `Erro ${res.status}`);
@@ -338,6 +355,14 @@
     });
   }
 
+  // Chave sim/não: atualiza o rótulo ao lado (valor/eventos do checkbox intactos)
+  document.addEventListener('change', (e) => {
+    const inp = e.target;
+    if (!inp || inp.type !== 'checkbox' || !inp.dataset || !inp.dataset.switchLab) return;
+    const lab = document.getElementById(inp.dataset.switchLab);
+    if (lab) lab.textContent = inp.checked ? 'Sim' : 'Não';
+  });
+
   // ---------- Formulários ----------
   function optionList(opts) {
     if (typeof opts === 'function') opts = opts();
@@ -349,7 +374,7 @@
     const req = f.req ? ' required' : '';
     if (t === 'check') {
       const checked = value === undefined ? Boolean(f.def) : (value === true || value === 'true' || value === 1);
-      return `<label class="check"><input type="checkbox" id="${id}" name="${esc(f.k)}"${checked ? ' checked' : ''}${req}> ${esc(f.cl)}</label>`;
+      return `<label class="switch"><input type="checkbox" id="${id}" name="${esc(f.k)}" data-switch-lab="${id}_lab"${checked ? ' checked' : ''}${req}><span class="switch-ui"></span><span class="switch-label" id="${id}_lab">${checked ? 'Sim' : 'Não'}</span>${f.cl ? `<span class="switch-desc">${esc(f.cl)}</span>` : ''}</label>`;
     }
     if (t === 'textarea') return `<textarea class="input" id="${id}" name="${esc(f.k)}" rows="${f.rows || 3}" placeholder="${esc(f.ph || '')}"${req}>${esc(value ?? '')}</textarea>`;
     if (t === 'html') return String(f.html || '');
@@ -778,7 +803,7 @@
             <div class="cad-grid">
               <label class="field cad-col-4"><span>Código de acesso / PIN</span><input class="input" id="uPin" type="text" value="${esc(u.pin||'')}" placeholder="Vazio = sem código" autocomplete="off"><small class="muted" style="margin-top:4px;font-size:11px;">Código usado no acesso. Copie e envie ao usuário.</small></label>
               <div class="field cad-col-4"><span>Ativo (permite acesso)</span>
-                <label class="check" style="margin-top:10px;"><input type="checkbox" id="uActiveAccess"${u.active!==false ? ' checked' : ''}><span>Usuário ativo / acesso liberado</span></label>
+                <label class="switch" style="margin-top:10px;"><input type="checkbox" id="uActiveAccess"${u.active!==false ? ' checked' : ''}><span class="switch-ui"></span><span class="switch-desc">Usuário ativo / acesso liberado</span></label>
                 <small class="muted" style="display:block;margin-top:6px;font-size:11px;">Desmarque para bloquear o acesso sem excluir o cadastro.</small>
               </div>
             </div>
@@ -2428,7 +2453,7 @@
       <div class="card no-print"><div class="card-head"><h3><span class="mi">style</span>Configuracoes da etiqueta</h3></div><div class="card-body"><div class="form-grid cols-3">
         <div class="field"><label for="lbTemplate">Modelo</label><select class="select" id="lbTemplate">${['32x22', '40x25', '60x40', '100x50'].map((t) => `<option value="${t}"${temp.template === t ? ' selected' : ''}>${t} mm</option>`).join('')}</select></div>
         <div class="field"><label for="lbCopies">Cópias por produto</label><input class="input" id="lbCopies" type="number" min="1" max="500" value="${temp.copies}"></div>
-        <div class="field"><label>Conteúdo</label><div style="display:flex;gap:14px;padding-top:6px;flex-wrap:wrap"><label class="check"><input type="checkbox" id="lbPrice"${temp.showPrice ? ' checked' : ''}> Preço</label><label class="check"><input type="checkbox" id="lbCode"${temp.showCode ? ' checked' : ''}> Código</label></div></div>
+        <div class="field"><label>Conteúdo</label><div style="display:flex;gap:14px;padding-top:6px;flex-wrap:wrap"><label class="switch"><input type="checkbox" id="lbPrice"${temp.showPrice ? ' checked' : ''}><span class="switch-ui"></span><span class="switch-desc">Preço</span></label><label class="switch"><input type="checkbox" id="lbCode"${temp.showCode ? ' checked' : ''}><span class="switch-ui"></span><span class="switch-desc">Código</span></label></div></div>
       </div></div></div>
       <div class="two-col">
         <div class="card no-print"><div class="card-head"><h3><span class="mi">inventory_2</span>Produtos</h3><span class="toolbar-count" id="lbSelCount"></span></div><div class="card-body">
@@ -6402,8 +6427,8 @@
           <div class="card cad-card">
             <div class="cad-section-title">Produtos</div>
             <div class="cad-checks" style="gap:10px 18px;margin-bottom:14px;">
-              <label class="check"><input type="checkbox" id="mvNoDup"><span>Não verificar produtos repetidos na movimentação</span></label>
-              <label class="check"><input type="checkbox" id="mvNoQty"><span>Adicionar sem passar pela quantidade</span></label>
+              <label class="switch"><input type="checkbox" id="mvNoDup"><span class="switch-ui"></span><span class="switch-desc">Não verificar produtos repetidos na movimentação</span></label>
+              <label class="switch"><input type="checkbox" id="mvNoQty"><span class="switch-ui"></span><span class="switch-desc">Adicionar sem passar pela quantidade</span></label>
             </div>
             <div class="cad-grid" style="align-items:end;">
               <label class="field cad-col-7"><span>Produto</span><select class="input" id="mvProd">${prodOpts}</select></label>
@@ -9585,7 +9610,7 @@
             <div class="cad-field cad-col-3"><label>Validade</label><input class="input" data-card="${idx}" data-k="validity" value="${esc(c.validity||'')}" placeholder="MM/AA"></div>
             <div class="cad-field cad-col-3"><label>Dia fechamento</label><input class="input" data-card="${idx}" data-k="closingDay" value="${esc(c.closingDay||'')}" placeholder="Ex.: 10"></div>
             <div class="cad-field cad-col-3"><label>Dia vencimento</label><input class="input" data-card="${idx}" data-k="dueDay" value="${esc(c.dueDay||'')}" placeholder="Ex.: 20"></div>
-            <div class="cad-field cad-col-3"><label style="display:flex;gap:8px;align-items:center;margin-top:28px"><input type="checkbox" data-card="${idx}" data-k="defaultForPurchase"${c.defaultForPurchase?' checked':''}> Padrão para compras</label></div>
+            <div class="cad-field cad-col-3"><label class="switch" style="margin-top:28px"><input type="checkbox" data-card="${idx}" data-k="defaultForPurchase"${c.defaultForPurchase?' checked':''}><span class="switch-ui"></span><span class="switch-desc">Padrão para compras</span></label></div>
           </div>
         </div></div>`).join('');
 
@@ -9598,7 +9623,7 @@
             <div class="cad-field cad-col-6"><label>Descrição da conta <span style="color:#d33">*</span></label><input class="input" id="baName" value="${esc(d.name||'')}" placeholder="Ex.: Conta principal"></div>
 
             <div class="cad-field cad-col-3"><label>Situação</label>
-              <label style="display:inline-flex;gap:10px;align-items:center;margin-top:10px"><input type="checkbox" id="baActive"${d.active!==false?' checked':''}> <span>${d.active!==false?'Ativo':'Inativo'}</span></label>
+              <label class="switch" style="margin-top:10px"><input type="checkbox" id="baActive"${d.active!==false?' checked':''}><span class="switch-ui"></span><span class="switch-label">${d.active!==false?'Ativo':'Inativo'}</span></label>
             </div>
             <div class="cad-field cad-col-3"><label>Limite de crédito</label><input class="input" id="baCreditLimit" value="${esc(fmtNum(d.creditLimit ?? 0))}" placeholder="0,00"></div>
             <div class="cad-field cad-col-6"><label>Tipo de conta</label>
@@ -9616,7 +9641,7 @@
           <div class="cad-grid">
             <div class="cad-field cad-col-6">
               <label>Todos usuários com acesso ao módulo Extrato</label>
-              <label style="display:inline-flex;gap:10px;align-items:center;margin-top:10px"><input type="checkbox" id="baAllUsers"${d.allUsersExtrato?' checked':''}> <span>${d.allUsersExtrato?'Sim':'Não'}</span></label>
+              <label class="switch" style="margin-top:10px"><input type="checkbox" id="baAllUsers"${d.allUsersExtrato?' checked':''}><span class="switch-ui"></span><span class="switch-label">${d.allUsersExtrato?'Sim':'Não'}</span></label>
             </div>
             <div class="cad-field cad-col-6">
               <label>Usuários com acesso</label>
@@ -9635,7 +9660,7 @@
       const syncUsers = () => {
         const all = !!$('baAllUsers')?.checked;
         d.allUsersExtrato = all;
-        const label = $('baAllUsers')?.closest('label')?.querySelector('span');
+        const label = $('baAllUsers')?.closest('label')?.querySelector('.switch-label');
         if (label) label.textContent = all ? 'Sim' : 'Não';
         ctx.root.querySelectorAll('[data-user-id]').forEach(chk => { chk.disabled = all; if (all) chk.checked = true; });
       };
@@ -9644,7 +9669,7 @@
       document.getElementById('baSave')?.addEventListener('click', async ()=>{ try{ await saveDraft(); } catch(err){ toast(err.message||'Erro ao salvar.', 'error'); } });
       $('baBank')?.addEventListener('change', e=> d.bank = e.target.value);
       $('baName')?.addEventListener('input', e=> d.name = e.target.value);
-      $('baActive')?.addEventListener('change', e=> { d.active = e.target.checked; const sp=e.target.closest('label')?.querySelector('span'); if(sp) sp.textContent=d.active?'Ativo':'Inativo'; });
+      $('baActive')?.addEventListener('change', e=> { d.active = e.target.checked; const sp=e.target.closest('label')?.querySelector('.switch-label'); if(sp) sp.textContent=d.active?'Ativo':'Inativo'; });
       $('baCreditLimit')?.addEventListener('input', e=> d.creditLimit = moneyToNum(e.target.value));
       $('baType')?.addEventListener('change', e=> d.type = e.target.value);
       $('baAgency')?.addEventListener('input', e=> d.agency = e.target.value);
@@ -9949,10 +9974,11 @@
           <span class="m-root-label">${esc(root.title)}</span>
           <span class="mi m-root-chevron">expand_more</span>
         </button>
-        <div class="m-children">${children}</div>
+        <div class="m-children"><div class="m-children-inner">${children}</div></div>
       </div>`;
     }).join('');
 
+    nav.classList.toggle('searching', !!q);
     nav.innerHTML = `
       ${html || '<div class="menu-empty">Nenhum item encontrado.</div>'}
     `;
@@ -10000,7 +10026,7 @@
     const seq = (state.renderSeq = (state.renderSeq || 0) + 1);
     const id = currentHashId();
     renderMenu(); // marca o item ativo depois; garante menu mesmo em rota inválida
-    if (window.innerWidth <= 820) setMenu(false);
+    if (window.innerWidth <= 900) setMenu(false);
     const page = $('page');
     if (!page) return;
     const pageActions = $('pageActions');
@@ -10032,6 +10058,7 @@
     }
     state.routeInfo = info;
     state.route = id;
+    state.openRoots.clear();
     if (info.root && !info.root.leaf) state.openRoots.add(info.root.id);
     renderMenu();
     const sc = screen || null;
@@ -10061,16 +10088,16 @@
     if (seq !== state.renderSeq) return;
     if (state.erp) {
       const cl = $('companyLabel');
-      if (cl) cl.textContent = erp().generalConfig.companyName || 'Daggo Química';
+      if (cl) cl.textContent = erp().generalConfig?.companyName || 'Daggo Química';
     }
   }
 
-  function openTokenModal() {
+  function openTokenModal(onSuccess) {
     openModal({
       title: 'Token do servidor', subtitle: 'Chave administrativa definida no arquivo .env do PC (VIDEOS_ADMIN_TOKEN).', size: 'sm',
       body: `<div class="token-box"><span class="mi">key</span><div><strong>Acesso protegido</strong><small>O token é enviado no cabeçalho x-admin-token em cada requisição e fica salvo somente neste navegador.</small></div></div>
         <div class="field" style="margin-top:12px"><label for="tokenInput">Token administrativo</label><input class="input" id="tokenInput" type="password" placeholder="Digite o token" value="${esc(state.token || readRememberedToken())}" autocomplete="off"></div>
-        <label for="tokenRemember" style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;font-weight:600;color:#4b4541;cursor:pointer;user-select:none"><input type="checkbox" id="tokenRemember" style="width:16px;height:16px;margin:0;accent-color:#e64a0f;flex:none"${readRememberedToken() ? ' checked' : ''}> Memorizar senha</label>
+        <label class="switch" for="tokenRemember" style="margin-top:10px"><input type="checkbox" id="tokenRemember"${readRememberedToken() ? ' checked' : ''}><span class="switch-ui"></span><span class="switch-desc">Memorizar senha</span></label>
         <div id="tokenError" style="margin-top:10px"></div>`,
       foot: `<button class="btn" type="button" data-cancel-token>Cancelar</button><button class="btn primary" type="button" data-save-token><span class="mi">login</span>Entrar</button>`,
       onMount(m) {
@@ -10100,7 +10127,8 @@
             closeModal();
             invalidateAll();
             toast('Token salvo. Carregando o sistema...');
-            await renderRoute();
+            if (typeof onSuccess === 'function') await onSuccess();
+            else await renderRoute();
           } catch (err) {
             state.token = prev;
             btn.disabled = false; btn.innerHTML = '<span class="mi">login</span>Entrar';
@@ -10115,9 +10143,45 @@
   }
 
   // ---------- Inicialização ----------
+  function showErpAccessError(err) {
+    const status = Number(err && err.status) || 0;
+    const authError = status === 401 || status === 403;
+    const isFile = window.location.protocol === 'file:';
+    return new Promise((resolve) => {
+      const wrap = document.createElement('div');
+      wrap.id = 'erpAccessGate';
+      wrap.style.cssText = 'position:fixed;inset:0;background:rgba(15,15,15,.72);display:flex;align-items:center;justify-content:center;z-index:90;padding:16px;';
+      const title = authError ? 'Acesso ao servidor negado' : 'Não foi possível conectar ao servidor';
+      const message = authError
+        ? 'O servidor recusou o token administrativo. Informe o token correto (definido em VIDEOS_ADMIN_TOKEN no .env do PC) para abrir o sistema.'
+        : (isFile
+          ? 'O sistema foi aberto direto do arquivo (file://). Abra pelo endereço do servidor, por exemplo <a href="http://localhost:3109/erp.html" style="color:#c65a1e;font-weight:700">http://localhost:3109/erp.html</a>, com o servidor rodando.'
+          : 'Verifique se o servidor está rodando no PC e tente novamente.');
+      wrap.innerHTML = `<div style="width:min(460px,100%);background:#fff;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.35);padding:22px 20px;font-family:inherit;">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><span class="mi" style="font-size:28px;color:#c65a1e">${authError ? 'key' : 'cloud_off'}</span><h2 style="margin:0;font-size:20px">${esc(title)}</h2></div>
+        <p style="margin:0 0 14px;color:#555;line-height:1.45">${message}</p>
+        ${authError ? '<p style="margin:0 0 14px;color:#777;font-size:13px">Marque <strong>Memorizar senha</strong> para não precisar digitar o token de novo.</p>' : ''}
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          ${authError ? '<button class="btn primary" type="button" id="erpAccessToken"><span class="mi">key</span>Informar token</button>' : ''}
+          <button class="btn" type="button" id="erpAccessRetry"><span class="mi">refresh</span>Tentar novamente</button>
+        </div>
+      </div>`;
+      wrap.querySelector('#erpAccessRetry')?.addEventListener('click', () => { wrap.remove(); resolve(); });
+      wrap.querySelector('#erpAccessToken')?.addEventListener('click', () => {
+        openTokenModal(() => { wrap.remove(); resolve(); });
+      });
+      document.body.appendChild(wrap);
+    });
+  }
+
   async function requireUserLogin() {
     try { if (sessionStorage.getItem('daggo_erp_user_ok') === '1') return; } catch {}
-    await ensureErp();
+    try {
+      await ensureErp();
+    } catch (err) {
+      await showErpAccessError(err);
+      return requireUserLogin();
+    }
     const users = () => (arr('users').length ? arr('users') : [{ id:'admin', name:'Administrador', role:'admin', active:true, pin:'', password:'' }]);
     const activeUsers = () => users().filter(u => u && u.active !== false);
     const rememberedUser = (() => { try { return String(localStorage.getItem(REMEMBER_USER_KEY) || ''); } catch { return ''; } })();
@@ -10155,7 +10219,7 @@
               <label style="display:grid;gap:6px;font-weight:600">Senha
                 <input class="input" id="loginPass" type="password" autocomplete="current-password" placeholder="Digite a senha" value="${esc(savedPassword)}" style="width:100%">
               </label>
-              <label for="loginRemember" style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;color:#444;cursor:pointer;user-select:none"><input type="checkbox" id="loginRemember" style="width:16px;height:16px;margin:0;accent-color:#e64a0f;flex:none"${savedPassword ? ' checked' : ''}> Memorizar senha</label>
+              <label class="switch" for="loginRemember"><input type="checkbox" id="loginRemember"${savedPassword ? ' checked' : ''}><span class="switch-ui"></span><span class="switch-desc">Memorizar senha</span></label>
               <div id="loginMsg" style="min-height:18px;color:#c0392b;font-size:13px">${esc(msg)}</div>
               <button class="btn primary" type="button" id="loginBtn" style="width:100%;justify-content:center"><span class="mi">login</span>Entrar</button>
             </div>
@@ -10225,14 +10289,17 @@
           setStatus(`Atualização disponível (${remoteVersion || serverVersion})`, '#f6c26b');
           if (labelEl) labelEl.textContent = 'Atualizar agora';
           btn.dataset.hasUpdate = '1';
+          btn.title = 'Atualizar aplicativo — atualização disponível';
         } else if (current && serverVersion !== current) {
           setStatus(`Atualização disponível (${serverVersion})`, '#f6c26b');
           if (labelEl) labelEl.textContent = 'Atualizar agora';
           btn.dataset.hasUpdate = '1';
+          btn.title = 'Atualizar aplicativo — atualização disponível';
         } else {
           setStatus(`App atualizado (${serverVersion})`, '#9ad29a');
           if (labelEl) labelEl.textContent = 'Verificar novamente';
           btn.dataset.hasUpdate = '0';
+          btn.title = 'Atualizar aplicativo';
           localStorage.setItem('daggo_app_seen_version', serverVersion);
           localStorage.setItem('daggo_app_current_version', serverVersion);
         }
@@ -10245,6 +10312,7 @@
       btn.disabled = true;
       if (labelEl) labelEl.textContent = 'Atualizando...';
       setStatus('Atualizando o aplicativo...', '#f6c26b');
+      toast('Verificando atualização do aplicativo...', 'info');
       try {
         // Se tiver GitHub configurado, baixa e instala pelo servidor
         let versionInfo = null;
@@ -10278,6 +10346,7 @@
       } catch (e) {
         console.warn('Update error', e);
         setStatus((e && e.message) ? e.message : 'Erro ao atualizar.', '#d8a0a0');
+        toast((e && e.message) ? e.message : 'Erro ao atualizar.', 'error');
         if (labelEl) labelEl.textContent = 'Tentar novamente';
         btn.disabled = false;
         return;
@@ -10295,7 +10364,8 @@
     initAppUpdates().catch(() => {});
     setSaveStatus('saved');
     try { await ensureErp(); } catch { /* a tela trata o erro de acesso aos dados */ }
-    setMenu(window.innerWidth > 820);
+    try { if (!localStorage.getItem('erp.menu.expandResetV5')) { ['erp.menu.collapsed','erp.menu.closed','erp.menu.open','daggo.menu.collapsed','sidebarCollapsed','menuCollapsed'].forEach(k=>localStorage.removeItem(k)); localStorage.setItem('erp.menu.expandResetV5','1'); } } catch {}
+    setMenu(window.innerWidth > 900);
     renderMenu();
     $('btnMenu')?.addEventListener('click', () => setMenu(!state.menuOpen));
     $('sidebarBackdrop')?.addEventListener('click', () => setMenu(false));
@@ -10303,14 +10373,16 @@
       const leaf = e.target.closest('[data-route]');
       if (leaf) {
         const id = leaf.getAttribute('data-route');
-        if (window.innerWidth <= 820) setMenu(false);
+        if (window.innerWidth <= 900) setMenu(false);
         if (currentHashId() === id) renderRoute(); else location.hash = `#/${id}`;
         return;
       }
       const rootBtn = e.target.closest('[data-root]');
       if (rootBtn) {
         const rid = rootBtn.getAttribute('data-root');
-        if (state.openRoots.has(rid)) state.openRoots.delete(rid); else state.openRoots.add(rid);
+        const wasOpen = state.openRoots.has(rid);
+        state.openRoots.clear();
+        if (!wasOpen) state.openRoots.add(rid);
         try { localStorage.setItem('erp.menu.openRoots', JSON.stringify([...state.openRoots])); } catch {}
         renderMenu();
       }

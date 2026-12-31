@@ -1,7 +1,1 @@
-{
-  "version": "2026.12.26-1",
-  "build": 1,
-  "releasedAt": "2026-12-26T22:10:00-03:00",
-  "githubRepo": "pallazzoinsano-crypto/daggo-app",
-  "githubBranch": "main"
-}
+{"build": 5, "githubBranch": "main", "githubRepo": "pallazzoinsano-crypto/daggo-app", "releasedAt": "2026-12-31T00:45:00-03:00", "version": "2026.12.31-4"}

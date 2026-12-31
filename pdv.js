@@ -9,6 +9,7 @@
   const PENDING_KEY = 'daggo:pdvPending';
   const CACHE_KEY = 'daggo:pdvCatalog';
   const CUSTOMER_KEY = 'daggo:pdvCustomer';
+  const CUSTOMERS_CACHE_KEY = 'daggo:pdvCustomersCache'; // Novo cache
   const VIEW_KEY = 'daggo:pdvView';
   const SELLER_KEY = 'daggo:pdvSeller';
   const SELLER_TOKEN_KEY = 'daggo:pdvSellerToken';
@@ -33,6 +34,7 @@
     vale: { label: 'Vale-presente', icon: 'card_giftcard', sub: 'Vale ou cupom' },
     crediario: { label: 'Crediário', icon: 'receipt_long', sub: 'Carteira própria (parcelado)' },
     a_prazo: { label: 'A prazo', icon: 'event_available', sub: 'Gera 1 boleto com prazo em dias' },
+    pontos: { label: 'Pontos / Fidelidade', icon: 'card_giftcard', sub: 'Resgate de pontos' },
     outro: { label: 'Outro', icon: 'more_horiz', sub: 'Outra forma de recebimento' }
   };
   const PAY_MAIN = ['pix', 'boleto', 'a_prazo'];
@@ -44,7 +46,11 @@
   const isNfceKind = (k) => norm(k) === 'nfc-e' || norm(k) === 'nfce';
 
   function emptyInfo() {
-    return { storeName: 'Daggo Química', groups: [], priceTables: [], sellers: [] };
+    return {
+      storeName: 'Daggo Química', groups: [], priceTables: [], sellers: [],
+      loyaltyConfig: { enabled: false, pointsPerReal: 0, cashbackPct: 0, expiryDays: 0, minRedeem: 0 },
+      loyaltyEvents: []
+    };
   }
 
   function normalizeView(v) {
@@ -85,7 +91,7 @@
     pendingSales: loadPending(),
     lastSale: null,
     expandedSales: new Set(),
-    customers: [],
+    customers: loadCustomersCache(),
     customersLoaded: false,
     selectedCustIdx: -1,
     saving: false,
@@ -212,6 +218,12 @@
     if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
     const res = await fetch(apiBase() + path, { ...options, headers });
     const data = await res.json().catch(() => null);
+    
+    // Se for clientes, cacheia
+    if (res.ok && path === '/api/customers' && data && Array.isArray(data.customers)) {
+      saveCustomersCache(data.customers);
+    }
+
     if (!res.ok) {
       const msg = data?.error || `Erro ${res.status}`;
       const err = new Error(msg);
@@ -259,6 +271,17 @@
       const raw = localStorage.getItem(PENDING_KEY);
       const parsed = raw ? JSON.parse(raw) : [];
       return Array.isArray(parsed) ? parsed.filter((p) => p && p.localId && p.payload) : [];
+    } catch { return []; }
+  }
+
+  function saveCustomersCache(customers) {
+    try { localStorage.setItem(CUSTOMERS_CACHE_KEY, JSON.stringify(customers)); } catch { /* ignore */ }
+  }
+
+  function loadCustomersCache() {
+    try {
+      const raw = localStorage.getItem(CUSTOMERS_CACHE_KEY);
+      return raw ? JSON.parse(raw) : [];
     } catch { return []; }
   }
 
@@ -443,7 +466,28 @@
         percent: Number(t.percent) || 0,
         items: Array.isArray(t.items) ? t.items.map((x) => String(x)) : []
       })),
-      sellers
+      sellers,
+      loyaltyConfig: (() => {
+        const lc = erp?.loyaltyConfig || {};
+        return {
+          enabled: lc.enabled === true,
+          pointsPerReal: Math.max(0, Number(lc.pointsPerReal) || 0),
+          cashbackPct: Math.max(0, Number(lc.cashbackPct) || 0),
+          expiryDays: Math.max(0, Number(lc.expiryDays) || 0),
+          minRedeem: Math.max(0, Number(lc.minRedeem) || 0)
+        };
+      })(),
+      loyaltyEvents: Array.isArray(erp?.loyaltyEvents)
+        ? erp.loyaltyEvents.filter(Boolean).map((ev) => ({
+            id: String(ev.id || ''),
+            date: String(ev.date || ''),
+            customer: String(ev.customer || ''),
+            type: String(ev.type || 'acumulo'),
+            points: Number(ev.points) || 0,
+            saleId: String(ev.saleId || ''),
+            note: String(ev.note || '')
+          }))
+        : []
     };
   }
 
@@ -859,6 +903,29 @@
     return c ? Math.max(0, Number(c.limiteCredito) || 0) : 0;
   }
 
+  function loyaltyEnabled() {
+    const lc = state.erpInfo.loyaltyConfig || {};
+    return lc.enabled === true && Number(lc.pointsPerReal) > 0;
+  }
+
+  // Saldo de pontos do cliente: pontos pelas compras registradas no histórico
+  // + eventos de acúmulo lançados pelo PDV - resgates. 1 ponto = R$ 1,00.
+  function customerPoints(customerName) {
+    const lc = state.erpInfo.loyaltyConfig || {};
+    const perReal = Math.max(0, Number(lc.pointsPerReal) || 0);
+    const minRedeem = Math.max(0, Number(lc.minRedeem) || 0);
+    const nameKey = norm(customerName || state.customer?.nome || '');
+    if (!nameKey) return { earned: 0, spent: 0, available: 0, perReal, minRedeem };
+    const rec = currentCustomerRecord();
+    const total = rec ? Number((rec.historicoCompras || rec.histricoCompras || {}).total) || 0 : 0;
+    const events = Array.isArray(state.erpInfo.loyaltyEvents) ? state.erpInfo.loyaltyEvents : [];
+    const evs = events.filter((ev) => norm(ev.customer) === nameKey);
+    const earnedEv = evs.filter((ev) => norm(ev.type || 'acumulo') === 'acumulo').reduce((a, ev) => a + (Number(ev.points) || 0), 0);
+    const usedEv = evs.filter((ev) => norm(ev.type || '') === 'resgate').reduce((a, ev) => a + (Number(ev.points) || 0), 0);
+    const earned = Math.floor(total * perReal) + earnedEv;
+    return { earned, spent: usedEv, available: Math.max(0, Math.floor(earned - usedEv)), perReal, minRedeem };
+  }
+
   function syncViewSelects() {
     if ($('viewMode')) $('viewMode').value = state.viewMode;
     if ($('viewModeCat')) $('viewModeCat').value = state.viewMode;
@@ -1255,13 +1322,15 @@
       const data = await api('/api/customers');
       if (seq !== custLoadSeq) return;
       state.customers = Array.isArray(data?.customers) ? data.customers : [];
+      saveCustomersCache(state.customers);
       state.customersLoaded = true;
       renderCustomerList();
     } catch (err) {
       if (seq !== custLoadSeq) return;
-      state.customers = [];
+      state.customers = loadCustomersCache();
       state.customersLoaded = true;
       renderCustomerList();
+      toast('Usando lista de clientes offline.', 'info', 'cloud_off');
     }
   }
 
@@ -1350,17 +1419,19 @@
     let selected = state.payments[0]?.metodo || state.selectedPayMethod || '';
     const prazoDias = Math.max(1, Math.round(Number(state.payments[0]?.prazoDias || state.payPrazoDias || 30)));
     // garante consistência (se método selecionado mas pagamento não montado)
-    if (selected && !state.payments.length) {
+    if (selected && !state.payments.length && selected !== 'pontos') {
       state.payments = [{ id: uid(), metodo: selected, valor: round2(total), parcelas: 1, prazoDias: selected === 'a_prazo' ? prazoDias : undefined, bandeira: '', autorizacao: '', valorRecebido: round2(total) }];
     }
     const parcelas = Math.max(1, Math.round(Number(state.payments[0]?.parcelas || state.payInstallments || 1)));
+    const selectedLabels = [...new Set(state.payments.map((p) => (PAY_METHODS[p.metodo] || {}).label || p.metodo))].join(' + ');
+    const dueNow = state.payments.length ? Math.max(0, round2(total - paymentsPaid())) : total;
 
     const summary = $('paySummary');
     if (summary) {
       summary.innerHTML = `<div class="pay-head-card">
         <div class="pay-head-top"><span>Total da venda</span><strong>${money(total)}</strong></div>
         <div class="pay-head-sub"><span class="mi">shopping_cart</span>${fmtQty(t.units)} item(ns)${state.customer?.nome ? ' • ' + escapeHtml(state.customer.nome) : ''}${state.priceTable ? ' • ' + escapeHtml(state.priceTable) : ''}</div>
-        <div class="pay-entries"><span class="count-note">${selected ? ('Forma selecionada: <strong>' + escapeHtml((PAY_METHODS[selected]||{}).label || selected) + '</strong>') : 'Selecione a forma de pagamento para finalizar.'}</span></div>
+        <div class="pay-entries"><span class="count-note">${selected ? ('Forma selecionada: <strong>' + escapeHtml(selectedLabels || ((PAY_METHODS[selected]||{}).label || selected)) + '</strong>') : 'Selecione a forma de pagamento para finalizar.'}</span></div>
       </div>`;
     }
 
@@ -1381,7 +1452,31 @@
         </div>
         <p class="hint-inline" style="margin-top:8px;">Você pode enviar antes de finalizar. O envio gera a cobrança e registra a pré-venda.</p>` : '';
 
-      methodsEl.innerHTML = keys.map((k) => {
+      // Cartão de fidelidade: mostra os pontos do cliente identificado e permite resgatar.
+      let loyaltyHtml = '';
+      if (loyaltyEnabled() && state.customer?.nome) {
+        const pts = customerPoints(state.customer.nome);
+        const already = round2(state.payments.filter((p) => p.metodo === 'pontos').reduce((s, p) => s + (Number(p.valor) || 0), 0));
+        const remainingPts = Math.max(0, pts.available - already);
+        const eligible = remainingPts > 0 && (pts.minRedeem <= 0 || remainingPts >= pts.minRedeem);
+        const canApply = eligible && dueNow > 0.004;
+        const applyValue = round2(Math.min(remainingPts, dueNow));
+        loyaltyHtml = `<div class="card" style="margin:0 0 12px;border:1px solid #f0d9c8;background:#fffaf5;">
+          <div class="card-body" style="padding:12px;">
+            <div style="display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap;">
+              <div>
+                <strong><span class="mi" style="vertical-align:middle;">card_giftcard</span> ${escapeHtml(state.customer.nome)}</strong>
+                <small style="display:block;color:#777;">Pontos disponíveis: <strong>${pts.available}</strong>${pts.minRedeem > 0 ? ` · mínimo para resgate: ${pts.minRedeem}` : ''} · 1 ponto = ${money(1)}</small>
+                ${already > 0 ? `<small style="display:block;color:#2e7d32;">Resgatando ${money(already)} em pontos nesta venda${remainingPts > 0 ? ` · restam ${remainingPts} ponto(s)` : ''}.</small>` : ''}
+                ${pts.available > 0 && !eligible && already === 0 ? `<small style="display:block;color:#b26a00;">Pontos insuficientes para o resgate mínimo (${pts.minRedeem}).</small>` : ''}
+              </div>
+              ${canApply ? `<button type="button" class="btn-soft" data-pay="pontos"><span class="mi">card_giftcard</span> Usar ${applyValue} ponto(s) (${money(applyValue)})</button>` : ''}
+            </div>
+          </div>
+        </div>`;
+      }
+
+      methodsEl.innerHTML = loyaltyHtml + keys.map((k) => {
         const m = PAY_METHODS[k];
         const isSel = selected === k;
         return `<button type="button" class="pay-card${isSel ? ' selected' : ''}" data-pay="${k}" style="${isSel ? 'border:2px solid var(--orange,#e86a1a);background:#fff8f3;' : ''}">
@@ -1396,9 +1491,9 @@
     if (totals) {
       totals.innerHTML = `
         <div class="pt-item"><span>Total</span><strong>${money(total)}</strong></div>
-        <div class="pt-item"><span>Forma</span><strong>${escapeHtml(selected ? ((PAY_METHODS[selected]||{}).label || selected) : '—')}</strong></div>
+        <div class="pt-item"><span>Forma</span><strong>${escapeHtml(selected ? (selectedLabels || ((PAY_METHODS[selected]||{}).label || selected)) : '—')}</strong></div>
         ${selected==='a_prazo' ? `<div class="pt-item"><span>Prazo</span><strong>${prazoDias} dia(s)</strong></div>` : ''}
-        <div class="pt-item"><span>A pagar</span><strong class="pt-due">${money(selected ? 0 : total)}</strong></div>`;
+        <div class="pt-item"><span>A pagar</span><strong class="pt-due">${money(dueNow)}</strong></div>`;
     }
 
     const btn = $('btnConfirmPay');
@@ -1577,6 +1672,7 @@
   // =====================================================================
   function buildSalePayload() {
     const t = cartTotals();
+    const pontosResgatados = round2(state.payments.filter((p) => p.metodo === 'pontos').reduce((sum, p) => sum + (Number(p.valor) || 0), 0));
     return {
       // Gerado antes da primeira tentativa: se o servidor gravar e a resposta
       // se perder, o reenvio usa o mesmo código e não duplica a venda.
@@ -1585,6 +1681,7 @@
       itens: state.cart.map((it) => ({ code: it.code || '', nome: it.nome, qtd: round3(it.qtd), precoUnit: round2(it.precoUnit) })),
       desconto: t.discount,
       frete: t.freight,
+      pontosResgatados,
       pagamentos: state.payments.map((p) => ({
         metodo: p.metodo, valor: round2(p.valor), parcelas: Math.max(1, Math.round(Number(p.parcelas) || 1)),
         prazoDias: Math.max(1, Math.round(Number(p.prazoDias || state.payPrazoDias || 30))),
@@ -1756,6 +1853,18 @@
         return;
       }
     }
+    const pontosTotal = round2(state.payments.filter((p) => p.metodo === 'pontos').reduce((sum, p) => sum + (Number(p.valor) || 0), 0));
+    if (pontosTotal > 0) {
+      if (!loyaltyEnabled() || !state.customer?.nome) {
+        toast('O resgate de pontos requer cliente identificado e programa de fidelidade ativo.', 'error', 'card_giftcard');
+        return;
+      }
+      const pts = customerPoints(state.customer.nome);
+      if (pontosTotal > pts.available + 0.005) {
+        toast(`Pontos insuficientes: disponível ${pts.available}, resgate solicitado ${pontosTotal}.`, 'error', 'card_giftcard');
+        return;
+      }
+    }
     const payload = buildSalePayload();
     state.saving = true;
     const btn = $('btnConfirmPay');
@@ -1800,6 +1909,45 @@
     }
   }
 
+  function recordLoyaltyEvents(venda) {
+    try {
+      if (!venda || !loyaltyEnabled() || !hasAdminAuth()) return;
+      const custName = String(venda?.cliente?.nome || state.customer?.nome || '').trim();
+      if (!custName) return;
+      const lc = state.erpInfo.loyaltyConfig || {};
+      const perReal = Math.max(0, Number(lc.pointsPerReal) || 0);
+      const total = Number(venda?.total) || 0;
+      const fromPays = Array.isArray(venda?.pagamentos)
+        ? venda.pagamentos.filter((p) => p && p.metodo === 'pontos').reduce((s, p) => s + (Number(p.valor) || 0), 0)
+        : 0;
+      const resgatados = round2(Number(venda?.pontosResgatados) || fromPays);
+      const acumulo = Math.max(0, Math.floor(total * perReal));
+      if (acumulo <= 0 && resgatados <= 0) return;
+      const date = todaySP();
+      const saleId = String(venda?.id || '');
+      const newEvents = [];
+      if (resgatados > 0) newEvents.push({ id: 'le-' + uid(), date, customer: custName, type: 'resgate', points: resgatados, saleId, note: 'Resgate no PDV' });
+      if (acumulo > 0) newEvents.push({ id: 'le-' + uid(), date, customer: custName, type: 'acumulo', points: acumulo, saleId, note: 'Acúmulo no PDV' });
+      if (!newEvents.length) return;
+      const merge = (list) => {
+        const out = Array.isArray(list) ? list.slice() : [];
+        for (const ev of newEvents) {
+          const dup = out.some((x) => (ev.saleId && String(x?.saleId || '') === ev.saleId && norm(x?.type) === norm(ev.type))
+            || String(x?.id || '') === ev.id);
+          if (!dup) out.push(ev);
+        }
+        return out;
+      };
+      api('/api/erp').then((erp) => {
+        if (!erp || typeof erp !== 'object') return null;
+        erp.loyaltyEvents = merge(erp.loyaltyEvents);
+        return api('/api/erp', { method: 'POST', body: JSON.stringify(erp) }).then(() => {
+          state.erpInfo.loyaltyEvents = merge(state.erpInfo.loyaltyEvents);
+        });
+      }).catch(() => {});
+    } catch { /* não bloqueia a venda */ }
+  }
+
   function onSaleDone(venda) {
     const wasOffline = !!venda.pending;
     state.lastSale = venda;
@@ -1808,6 +1956,7 @@
     showSuccess(venda);
     closeCart();
     renderChrome();
+    recordLoyaltyEvents(venda);
     if (!wasOffline) refreshData({ silent: true }).catch(() => {});
   }
 
@@ -2359,7 +2508,8 @@
   }
 
   function closingStats() {
-    const data = state.closingData && state.closingData.date === state.closingDate ? state.closingData : { sales: [], closings: [] };
+    const date = state.closingDate || todaySP();
+    const data = state.closingData && state.closingData.date === date ? state.closingData : { date, sales: [], closings: [], cashMovements: [] };
     const sales = Array.isArray(data.sales) ? data.sales : [];
     const agg = paymentAggFromSales(sales);
     const sum = (keys) => round2(keys.reduce((s, k) => s + (Number(agg[k]?.total) || 0), 0));
@@ -2369,7 +2519,13 @@
     const debito = sum(['cartao_debito']);
     const total = round2(sales.reduce((s, x) => s + (Number(x.total) || 0), 0));
     const outros = Math.max(0, round2(total - dinheiro - pix - credito - debito));
-    return { data, sales, closings: Array.isArray(data.closings) ? data.closings : [], dinheiro, pix, credito, debito, outros, total };
+    const moves = (Array.isArray(data.cashMovements) ? data.cashMovements : [])
+      .filter((m) => m && String(m.date || '') === date && norm(m.account) === 'caixa')
+      .slice()
+      .sort((a, b) => String(b.id || '').localeCompare(String(a.id || '')));
+    const cashIn = round2(moves.filter((m) => norm(m.type) === 'entrada').reduce((s, m) => s + (Number(m.amount) || 0), 0));
+    const cashOut = round2(moves.filter((m) => norm(m.type) === 'saida').reduce((s, m) => s + (Number(m.amount) || 0), 0));
+    return { data, sales, closings: Array.isArray(data.closings) ? data.closings : [], moves, cashIn, cashOut, dinheiro, pix, credito, debito, outros, total };
   }
 
   function goToClosing() {
@@ -2394,12 +2550,12 @@
     state.closingLoading = true;
     state.closingError = '';
     if (!state.closingData || state.closingData.date !== date) {
-      state.closingData = { date, sales: [], closings: [] };
+      state.closingData = { date, sales: [], closings: [], cashMovements: [] };
     }
     renderClosing();
     if (!hasAdminAuth()) {
       state.closingLoading = false;
-      state.closingData = { date, sales: [], closings: [] };
+      state.closingData = { date, sales: [], closings: [], cashMovements: [] };
       renderClosing();
       return;
     }
@@ -2414,7 +2570,8 @@
       state.closingData = {
         date,
         sales: Array.isArray(salesData?.vendas) ? salesData.vendas : [],
-        closings: Array.isArray(erpData?.cashClosings) ? erpData.cashClosings : []
+        closings: Array.isArray(erpData?.cashClosings) ? erpData.cashClosings : [],
+        cashMovements: Array.isArray(erpData?.cashMovements) ? erpData.cashMovements : []
       };
       renderClosing();
     } catch (err) {
@@ -2458,9 +2615,25 @@
                 <div class="bd-row"><span><span class="mi">credit_card</span>Cartão de crédito</span><strong>${money(st.credito)}</strong></div>
                 <div class="bd-row"><span><span class="mi">credit_card</span>Cartão de débito</span><strong>${money(st.debito)}</strong></div>
                 ${st.outros > 0.004 ? `<div class="bd-row"><span><span class="mi">more_horiz</span>Outros meios</span><strong>${money(st.outros)}</strong></div>` : ''}
+                <div class="bd-row"><span><span class="mi">south_west</span>Suprimentos (entradas)</span><strong>${money(st.cashIn)}</strong></div>
+                <div class="bd-row"><span><span class="mi">north_east</span>Sangrias (saídas)</span><strong>${money(st.cashOut)}</strong></div>
               </div>`}
         </div>
       </div>
+      ${hasAdminAuth() ? `<div class="card">
+        <div class="card-head"><h3><span class="mi">swap_vert</span> Sangria / Suprimento</h3></div>
+        <div class="card-body">
+          <div class="form-grid">
+            <div class="field"><label for="cashMoveType">Tipo</label><select id="cashMoveType" class="input">
+              <option value="suprimento">Suprimento (entrada de dinheiro)</option>
+              <option value="sangria">Sangria (retirada de dinheiro)</option>
+            </select></div>
+            <div class="field"><label for="cashMoveAmount">Valor (R$)</label><input id="cashMoveAmount" class="input" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0,00"></div>
+            <div class="field"><label for="cashMoveDesc">Descrição</label><input id="cashMoveDesc" class="input" type="text" maxlength="160" placeholder="Ex.: troco, depósito, pagamento" autocomplete="off"></div>
+          </div>
+          <button class="btn-soft" id="btnAddCashMove" type="button"><span class="mi">add</span> Registrar movimentação</button>
+        </div>
+      </div>` : ''}
       ${!state.token ? `<div class="card"><div class="card-body"><div class="hint-box"><span class="mi">key</span><div>Configure o token de administração para carregar as vendas do dia e registrar o fechamento no ERP.</div></div><button class="btn-line" type="button" data-open-config="1" style="margin-top:8px"><span class="mi">settings</span>Configurar token</button></div></div>` : ''}
       <div class="card closing-form">
         <div class="card-head"><h3><span class="mi">point_of_sale</span> Fechamento de caixa</h3></div>
@@ -2475,6 +2648,20 @@
           <button class="btn-primary" id="btnRegisterClosing" type="button"><span class="mi">lock</span> Registrar fechamento</button>
         </div>
       </div>
+      ${st.moves.length ? `<div class="section-label"><span class="mi">receipt_long</span> Sangrias e suprimentos do dia (${st.moves.length})</div>
+      <div class="closing-list">
+        ${st.moves.map((m) => {
+          const isIn = norm(m.type) === 'entrada';
+          const amt = round2(Number(m.amount) || 0);
+          return `<div class="cl-row">
+            <span class="mi" style="${isIn ? 'color:#2e7d32;' : 'color:#c62828;'}">${isIn ? 'south_west' : 'north_east'}</span>
+            <div>
+              <strong>${escapeHtml(m.category || (isIn ? 'Suprimento' : 'Sangria'))} · ${isIn ? '+' : '−'} ${money(amt)}</strong>
+              <small>${escapeHtml(m.description || m.note || 'Sem descrição')}${m.user ? ' · ' + escapeHtml(m.user) : ''}</small>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>` : ''}
       <div class="section-label"><span class="mi">history</span> Fechamentos do dia (${closings.length})</div>
       <div class="closing-list">
         ${closings.length ? closings.map((c) => {
@@ -2505,11 +2692,13 @@
     const opening = parseMoneyState(state.closingOpening) ?? 0;
     const countedRaw = String(state.closingCounted ?? '').trim();
     const counted = countedRaw === '' ? null : parseMoneyState(countedRaw);
-    const expected = round2(st.dinheiro + opening);
+    const expected = round2(opening + st.dinheiro + st.cashIn - st.cashOut);
     const diff = counted == null ? null : round2(counted - expected);
     box.innerHTML = `
       <div class="bd-row"><span><span class="mi">payments</span>Vendas em dinheiro</span><strong>${money(st.dinheiro)}</strong></div>
       <div class="bd-row"><span><span class="mi">account_balance_wallet</span>Abertura</span><strong>${money(opening)}</strong></div>
+      <div class="bd-row"><span><span class="mi">south_west</span>Suprimentos (entradas)</span><strong>${money(st.cashIn)}</strong></div>
+      <div class="bd-row"><span><span class="mi">north_east</span>Sangrias (saídas)</span><strong>${money(st.cashOut)}</strong></div>
       <div class="bd-row"><span><span class="mi">calculate</span>Esperado na gaveta</span><strong>${money(expected)}</strong></div>
       <div class="bd-row"><span><span class="mi">attach_money</span>Contado</span><strong>${counted == null ? '—' : money(counted)}</strong></div>
       <div class="bd-row"><span><span class="mi">balance</span>Diferença</span><strong>${diff == null ? '—' : money(diff)}</strong></div>`;
@@ -2543,7 +2732,67 @@
     bind('closingNote', 'closingNote');
     const reg = $('btnRegisterClosing');
     if (reg) reg.addEventListener('click', registerClosing);
+    const addMove = $('btnAddCashMove');
+    if (addMove) addMove.addEventListener('click', addCashMovement);
     updateClosingPreview();
+  }
+
+  async function addCashMovement() {
+    if (!hasAdminAuth() || !state.token) {
+      toast('Registrar sangria/suprimento requer acesso administrativo no PDV.', 'error', 'lock');
+      return;
+    }
+    const type = $('cashMoveType')?.value === 'sangria' ? 'sangria' : 'suprimento';
+    const amount = parseMoneyState($('cashMoveAmount')?.value);
+    const desc = String($('cashMoveDesc')?.value || '').trim().slice(0, 160);
+    if (amount == null || amount <= 0) {
+      toast('Informe um valor maior que zero.', 'error', 'edit');
+      $('cashMoveAmount')?.focus();
+      return;
+    }
+    if (!desc) {
+      toast('Informe a descrição da movimentação.', 'error', 'edit');
+      $('cashMoveDesc')?.focus();
+      return;
+    }
+    const date = state.closingDate || todaySP();
+    const btn = $('btnAddCashMove');
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="mi">hourglass_top</span> Registrando...'; }
+    try {
+      const erp = await api('/api/erp');
+      if (!erp || typeof erp !== 'object') throw new Error('Resposta inválida do ERP.');
+      const user = String(state.closingOperator || state.sellerSession?.name || localStorage.getItem(OPERATOR_KEY) || 'PDV').trim().slice(0, 60) || 'PDV';
+      const entry = {
+        id: 'cm-' + uid(),
+        date,
+        type: type === 'sangria' ? 'saída' : 'entrada',
+        account: 'Caixa',
+        category: type === 'sangria' ? 'Sangria' : 'Suprimento',
+        description: desc,
+        amount: round2(amount),
+        user,
+        note: ''
+      };
+      const list = Array.isArray(erp.cashMovements) ? erp.cashMovements.slice() : [];
+      list.push(entry);
+      erp.cashMovements = list;
+      await api('/api/erp', { method: 'POST', body: JSON.stringify(erp) });
+      if (state.closingData && state.closingData.date === date) {
+        const cur = Array.isArray(state.closingData.cashMovements) ? state.closingData.cashMovements.slice() : [];
+        cur.push(entry);
+        state.closingData = { ...state.closingData, cashMovements: cur };
+      }
+      toast(`${entry.category} de ${money(entry.amount)} registrada no caixa.`, 'success', 'swap_vert');
+      renderClosing();
+    } catch (err) {
+      if (btn) { btn.disabled = false; btn.innerHTML = '<span class="mi">add</span> Registrar movimentação'; }
+      if (err && (err.status === 401 || err.status === 403)) {
+        toast('Token de administração inválido. Confira nas configurações.', 'error', 'key');
+        openConfig();
+        return;
+      }
+      toast(err?.message || 'Não foi possível registrar a movimentação.', 'error');
+    }
   }
 
   async function registerClosing() {
@@ -2588,18 +2837,17 @@
       if (!erp || typeof erp !== 'object') throw new Error('Resposta inválida do ERP.');
       const st = closingStats();
       const closeVal = round2(counted);
-      const expected = round2(st.dinheiro + round2(opening));
+      const expected = round2(st.dinheiro + round2(opening) + st.cashIn - st.cashOut);
       const entry = {
         id: 'cx-' + uid(),
         date,
         user: (String(state.closingOperator || 'PDV').trim() || 'PDV').slice(0, 60),
         opening: round2(opening),
-        // O ERP soma vendas + entradas - saídas à abertura para conferir o caixa:
-        // aqui "sales" é o dinheiro vendido no dia (gaveta) e cashIn/cashOut ficam zerados.
+        // O ERP soma vendas + entradas - saídas à abertura para conferir o caixa.
         sales: st.dinheiro,
         salesCount: st.sales.length,
-        cashIn: 0,
-        cashOut: 0,
+        cashIn: st.cashIn,
+        cashOut: st.cashOut,
         closing: closeVal,
         status: Math.abs(closeVal - expected) < 0.005 ? 'conferido' : 'divergente',
         note: String(state.closingNote || '').trim().slice(0, 300)
@@ -2612,7 +2860,8 @@
       state.closingData = {
         date,
         sales: state.closingData && state.closingData.date === date ? state.closingData.sales : st.sales,
-        closings: list
+        closings: list,
+        cashMovements: state.closingData && state.closingData.date === date && Array.isArray(state.closingData.cashMovements) ? state.closingData.cashMovements : []
       };
       state.closingOpening = '';
       state.closingCounted = '';
@@ -3479,8 +3728,35 @@
           const total = cartTotals().total;
           const parcelas = 1;
           const prazoDias = metodo === 'a_prazo' ? Math.max(1, Math.round(Number(state.payPrazoDias) || 30)) : undefined;
-          state.payments = [{ id: uid(), metodo, valor: round2(total), parcelas, prazoDias, bandeira: '', autorizacao: '', valorRecebido: round2(total) }];
-          state.selectedPayMethod = metodo;
+          const others = state.payments.filter((p) => p.metodo !== 'pontos');
+          if (metodo === 'pontos') {
+            if (!loyaltyEnabled() || !state.customer?.nome) {
+              toast('Identifique o cliente para resgatar pontos.', 'error', 'card_giftcard');
+              return;
+            }
+            const pts = customerPoints(state.customer.nome);
+            const already = round2(state.payments.filter((p) => p.metodo === 'pontos').reduce((s, p) => s + (Number(p.valor) || 0), 0));
+            const remainingPts = Math.max(0, pts.available - already);
+            if (remainingPts <= 0 || (pts.minRedeem > 0 && already === 0 && remainingPts < pts.minRedeem)) {
+              toast(`Pontos insuficientes para resgate${pts.minRedeem > 0 ? ` (mínimo ${pts.minRedeem})` : ''}.`, 'error', 'card_giftcard');
+              return;
+            }
+            const otherTotal = round2(others.reduce((s, p) => s + (Number(p.valor) || 0), 0));
+            const due = Math.max(0, round2(total - otherTotal));
+            const valor = round2(Math.min(remainingPts, due));
+            if (valor <= 0.004) { toast('Não há valor em aberto para aplicar os pontos.', 'info', 'card_giftcard'); return; }
+            const pontosEntry = { id: uid(), metodo: 'pontos', valor, parcelas: 1, prazoDias: undefined, bandeira: '', autorizacao: '', valorRecebido: valor };
+            state.payments = [pontosEntry, ...others];
+            state.selectedPayMethod = 'pontos';
+          } else {
+            const pointsPaid = round2(state.payments.filter((p) => p.metodo === 'pontos').reduce((s, p) => s + (Number(p.valor) || 0), 0));
+            const valor = round2(Math.max(0, total - pointsPaid));
+            const entry = { id: uid(), metodo, valor, parcelas, prazoDias, bandeira: '', autorizacao: '', valorRecebido: valor };
+            state.payments = pointsPaid > 0 && valor > 0.004
+              ? [state.payments.find((p) => p.metodo === 'pontos'), entry]
+              : [entry];
+            state.selectedPayMethod = metodo;
+          }
           state.pendingCharge = null;
           renderPaymentScreen();
         }

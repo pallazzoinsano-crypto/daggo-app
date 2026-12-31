@@ -1,6 +1,8 @@
 // Cliente mínimo da API do Asaas (v3) para criar cliente, boleto e obter a linha digitável.
-const BASE_URL = (process.env.ASAAS_BASE_URL || 'https://api-sandbox.asaas.com/v3').replace(/\/+$/, '');
-const API_KEY = process.env.ASAAS_API_KEY || '';
+// As variáveis de ambiente são lidas a cada chamada para refletir alterações feitas
+// em Configurações → Chaves / Integrações sem precisar reiniciar o servidor.
+const getBaseUrl = () => (process.env.ASAAS_BASE_URL || 'https://api-sandbox.asaas.com/v3').replace(/\/+$/, '');
+const getApiKey = () => String(process.env.ASAAS_API_KEY || process.env.ASAAS_TOKEN || '').trim();
 
 export class AsaasError extends Error {
   constructor(message, status = 502) {
@@ -11,13 +13,14 @@ export class AsaasError extends Error {
 }
 
 const asaasFetch = async (method, route, body) => {
-  if (!API_KEY) throw new AsaasError('ASAAS_API_KEY não configurada no servidor.', 500);
+  const apiKey = getApiKey();
+  if (!apiKey) throw new AsaasError('ASAAS_API_KEY não configurada no servidor.', 500);
   let response;
   try {
-    response = await fetch(`${BASE_URL}${route}`, {
+    response = await fetch(`${getBaseUrl()}${route}`, {
       method,
       headers: {
-        access_token: API_KEY,
+        access_token: apiKey,
         'Content-Type': 'application/json',
         'User-Agent': 'DaggoQuimica/1.0'
       },

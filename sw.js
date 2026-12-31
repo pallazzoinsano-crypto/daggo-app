@@ -1,4 +1,4 @@
-const CACHE = 'daggo-app-v93';
+const CACHE = 'daggo-app-v97';
 const APP_SHELL = [
   '/pdv.html', '/pdv.css', '/pdv.js', '/pwa-update.js',
   '/ia.css', '/ia.js', '/assets/daggo-ia.svg',

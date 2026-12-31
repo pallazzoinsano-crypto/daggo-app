@@ -1,7 +1,8 @@
 // Backend da Daggo Química: gera boleto real no Asaas, recebe o webhook de pagamento
 // e avisa o vendedor e o cliente pelo WhatsApp (Z-API Omni). Sem dependências externas.
 import http from 'node:http';
-import { randomInt, timingSafeEqual } from 'node:crypto';
+import https from 'node:https';
+import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import os from 'node:os';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -34,7 +35,7 @@ import {
   getErp,
   saveErp
 } from './store.mjs';
-import { findOrCreateCustomer, createPayment, getIdentificationField, getPixQrCode, getPayment, AsaasError } from './asaas.mjs';
+import { findOrCreateCustomer, createPayment, createBoletoPayment, getIdentificationField, getPixQrCode, getPayment, AsaasError } from './asaas.mjs';
 import { buildWhatsAppMessage, buildCustomerThankYouMessage, buildEmailText } from './message.mjs';
 
 // Carrega as variáveis do arquivo .env na raiz do projeto (Node 20.12+), sem sobrescrever
@@ -63,6 +64,9 @@ let CASH_REPORT_EMAIL = '';
 let CREDIT_BUREAU_ENDPOINT = '';
 let CREDIT_BUREAU_TOKEN = '';
 let CREDIT_BUREAU_PROVIDER = '';
+let AI_API_KEY = '';
+let AI_MODEL = '';
+let AI_BASE_URL = '';
 
 function refreshRuntimeConfigFromEnv() {
   ASAAS_BASE_URL = (process.env.ASAAS_BASE_URL || 'https://api-sandbox.asaas.com/v3').replace(/\/+$/, '');
@@ -74,6 +78,9 @@ function refreshRuntimeConfigFromEnv() {
   SELLER_WHATSAPP = String(process.env.SELLER_WHATSAPP || '5535998612388').trim();
   ASAAS_WEBHOOK_TOKEN = String(process.env.ASAAS_WEBHOOK_TOKEN || '').trim();
   VIDEOS_ADMIN_TOKEN = String(process.env.VIDEOS_ADMIN_TOKEN || '').trim();
+  if (!VIDEOS_ADMIN_TOKEN) {
+    console.error('AVISO: VIDEOS_ADMIN_TOKEN não configurado no .env. O verifyAdmin irá falhar por segurança.');
+  }
   RESEND_API_KEY = String(process.env.RESEND_API_KEY || '').trim();
   RESEND_BASE_URL = (process.env.RESEND_BASE_URL || 'https://api.resend.com').replace(/\/+$/, '');
   EMAIL_FROM = String(process.env.EMAIL_FROM || 'Daggo Qu?mica <onboarding@resend.dev>').trim();
@@ -81,6 +88,9 @@ function refreshRuntimeConfigFromEnv() {
   CREDIT_BUREAU_ENDPOINT = String(process.env.CREDIT_BUREAU_ENDPOINT || '').trim();
   CREDIT_BUREAU_TOKEN = String(process.env.CREDIT_BUREAU_TOKEN || '').trim();
   CREDIT_BUREAU_PROVIDER = String(process.env.CREDIT_BUREAU_PROVIDER || '').trim();
+  AI_API_KEY = String(process.env.AI_API_KEY || '').trim();
+  AI_MODEL = String(process.env.AI_MODEL || 'claude-3-5-haiku-latest').trim();
+  AI_BASE_URL = String(process.env.AI_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
 }
 refreshRuntimeConfigFromEnv();
 const PAID_EVENTS = new Set(['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED']);
@@ -233,10 +243,9 @@ const safeEqual = (left, right) => {
 };
 
 const verifyAdmin = (req) => {
-  // Sem token configurado: modo local/liberado (configure o token em Configura??es > Chaves).
-  if (!VIDEOS_ADMIN_TOKEN) return;
+  if (!VIDEOS_ADMIN_TOKEN) throw new HttpError(503, 'Acesso administrativo não configurado.');
   if (!safeEqual(req.headers['x-admin-token'], VIDEOS_ADMIN_TOKEN)) {
-    throw new HttpError(401, 'Senha de administrador inv?lida.');
+    throw new HttpError(401, 'Senha de administrador inválida.');
   }
 };
 
@@ -948,9 +957,7 @@ const sellerPdvErp = (erp, seller) => {
 };
 
 // ---------- Daggo IA (assistente local + IA externa opcional) ----------
-const AI_API_KEY = String(process.env.AI_API_KEY || '').trim();
-const AI_MODEL = String(process.env.AI_MODEL || 'claude-3-5-haiku-latest').trim();
-const AI_BASE_URL = String(process.env.AI_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
+// As variáveis AI_API_KEY / AI_MODEL / AI_BASE_URL são carregadas em refreshRuntimeConfigFromEnv().
 const moneyBR = (value) => Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 const authorizeAssistant = async (req) => {
@@ -1051,6 +1058,58 @@ const assistantSnapshot = async (auth) => {
     pagamento: String(s.pagamento || ''),
     data: toSaoPauloDate(new Date(s.criadoEm))
   }));
+  const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+  // Margem/lucro estimado do mês usando o custo cadastrado dos produtos do ERP.
+  const costByCode = new Map();
+  const costByName = new Map();
+  for (const p of products) {
+    const c = Number(p.cost) || 0;
+    if (String(p.code || '').trim()) costByCode.set(String(p.code).trim().toLowerCase(), c);
+    if (String(p.name || '').trim()) costByName.set(normalizePlaceKey(p.name), c);
+  }
+  let monthRevenue = 0;
+  let monthCost = 0;
+  for (const s of monthList) {
+    for (const it of (Array.isArray(s.itens) ? s.itens : [])) {
+      const qtd = Number(it.qtd) || 0;
+      const unit = Number(it.precoUnit) || 0;
+      const code = String(it.code || '').trim().toLowerCase();
+      const cost = costByCode.has(code) ? costByCode.get(code) : (costByName.get(normalizePlaceKey(it.nome || '')) || 0);
+      monthRevenue += unit * qtd;
+      monthCost += cost * qtd;
+    }
+  }
+  const lucroMes = round2(monthRevenue - monthCost);
+  const margemPct = monthRevenue > 0 ? round2(((monthRevenue - monthCost) / monthRevenue) * 100) : 0;
+  // Movimentos de caixa (sangria/suprimento) e fechamentos.
+  const cashMoves = Array.isArray(erp.cashMovements) ? erp.cashMovements : [];
+  const cashToday = cashMoves.filter((m) => String(m?.date || '') === today);
+  const moveAmount = (list) => round2(list.reduce((a, m) => a + (Number(m?.amount) || 0), 0));
+  const isSup = (m) => normalizePlaceKey(m?.category || m?.category || '') === 'suprimento' || normalizePlaceKey(m?.type || '') === 'entrada';
+  const cashInToday = moveAmount(cashToday.filter(isSup));
+  const cashOutToday = moveAmount(cashToday.filter((m) => !isSup(m)));
+  const closings = Array.isArray(erp.cashClosings) ? erp.cashClosings : [];
+  const todayClosings = closings.filter((c) => String(c?.date || '') === today);
+  const lastClosing = [...closings].sort((a, b) => String(b?.date || '').localeCompare(String(a?.date || '')) || String(b?.id || '').localeCompare(String(a?.id || '')))[0] || null;
+  // Clientes sem compras nos últimos 60 dias.
+  const lastSaleByCustomer = new Map();
+  for (const s of allSales) {
+    const key = normalizePlaceKey(s?.cliente?.nome || s?.customer || '');
+    if (!key || !s?.criadoEm) continue;
+    const d = toSaoPauloDate(new Date(s.criadoEm));
+    const prev = lastSaleByCustomer.get(key);
+    if (!prev || d > prev) lastSaleByCustomer.set(key, d);
+  }
+  const cutoff = toSaoPauloDate(new Date(Date.now() - 60 * 86400000));
+  const customerList = Array.isArray(customers) ? customers : [];
+  const inactiveCustomers = customerList.filter((c) => {
+    if (!c || c.situacao === 'Inativo') return false;
+    const key = normalizePlaceKey(c.nome || c.name || '');
+    if (!key) return false;
+    const last = lastSaleByCustomer.get(key);
+    return !last || last < cutoff;
+  });
+  const catalogOrders = Array.isArray(erp.catalogOrders) ? erp.catalogOrders : [];
   return {
     ...base,
     vendasHoje: { quantidade: dayList.length, total: sum(dayList) },
@@ -1077,21 +1136,47 @@ const assistantSnapshot = async (auth) => {
     compras: { total: purchases.length },
     orcamentos: { total: budgets.length },
     origemFabrica: String(erp?.generalConfig?.factoryAddress || '').trim(),
-    iaExternaConfigurada: Boolean(AI_API_KEY)
+    iaExternaConfigurada: Boolean(AI_API_KEY),
+    caixa: {
+      suprimentosHoje: cashInToday,
+      sangriasHoje: cashOutToday,
+      fechamentosHoje: todayClosings.length,
+      ultimoFechamento: lastClosing ? {
+        date: String(lastClosing.date || ''),
+        expected: Number(lastClosing.expected) || 0,
+        counted: Number(lastClosing.counted) || 0,
+        difference: Number(lastClosing.difference ?? ((Number(lastClosing.counted) || 0) - (Number(lastClosing.expected) || 0))) || 0
+      } : null,
+      movimentosMes: cashMoves.filter((m) => String(m?.date || '').slice(0, 7) === today.slice(0, 7)).length
+    },
+    margem: {
+      receitaMes: round2(monthRevenue),
+      custoMes: round2(monthCost),
+      lucroMes,
+      margemPct
+    },
+    clientesInativos: {
+      quantidade: inactiveCustomers.length,
+      nomes: inactiveCustomers.slice(0, 8).map((c) => String(c.nome || c.name || '').trim()).filter(Boolean)
+    },
+    catalogOrders: {
+      total: catalogOrders.length,
+      novos: catalogOrders.filter((o) => String(o?.status || '') === 'novo').length
+    }
   };
 };
 
 const localAssistantReply = (rawMessage, snap, auth) => {
   const msg = normalizePlaceKey(rawMessage);
   const has = (...words) => words.some((w) => msg.includes(w));
-  const suggestionsAdmin = ['Vendas de hoje', 'Vendas do mês', 'Estoque baixo', 'Entregas em rota', 'Contas a receber vencidas', 'Contas a pagar', 'Produtos mais vendidos', 'Quantos clientes tenho?', 'Resumo do dia'];
+  const suggestionsAdmin = ['Vendas de hoje', 'Vendas do mês', 'Estoque baixo', 'Entregas em rota', 'Contas a receber vencidas', 'Contas a pagar', 'Produtos mais vendidos', 'Resumo do dia', 'Fechamento de caixa', 'Clientes inativos', 'Margem de lucro', 'Suporte'];
   const suggestionsSeller = ['Minhas vendas de hoje', 'Quantos produtos tem no catálogo?', 'Como faço uma venda?'];
   const suggestionsDriver = ['Quantas entregas tenho?', 'Onde fica a fábrica?', 'Como finalizo uma entrega?'];
   const suggestions = auth.role === 'driver' ? suggestionsDriver : (auth.role === 'seller' ? suggestionsSeller : suggestionsAdmin);
   const reply = (text, extra = {}) => ({ ok: true, source: 'local', text, suggestions, ...extra });
 
   if (has('ola', 'oi', 'bom dia', 'boa tarde', 'boa noite', 'menu', 'ajuda', 'o que voce faz', 'o que voce pode', 'funcionalidade')) {
-    return reply(`Olá${auth.name && auth.name !== 'Administrador' ? ', ' + auth.name : ''}! Sou a Daggo IA, sua assistente do ERP.\n\nPosso responder sobre: vendas (hoje/mês/ontem), estoque (baixo/sem estoque/produtos), clientes, entregas, contas a receber e a pagar, fornecedores, compras, vendedores/entregadores/usuários, documentos fiscais e configurações. Também posso abrir a tela certa para você.`);
+    return reply(`Olá${auth.name && auth.name !== 'Administrador' ? ', ' + auth.name : ''}! Sou a Daggo IA, sua assistente do ERP.\n\nPosso responder sobre: vendas (hoje/mês/ontem), estoque (baixo/sem estoque/produtos), clientes (inclusive inativos), entregas, contas a receber e a pagar, fechamento de caixa (sangria/suprimento), margem de lucro, fornecedores, compras, vendedores/entregadores/usuários, documentos fiscais, suporte e configurações. Também posso abrir a tela certa para você.`);
   }
 
   if (auth.role === 'driver') {
@@ -1264,6 +1349,68 @@ const localAssistantReply = (rawMessage, snap, auth) => {
     });
   }
 
+  if (has('fechamento', 'fechar caixa', 'sangria', 'suprimento', 'movimento de caixa')) {
+    const c = snap.caixa || {};
+    const uf = c.ultimoFechamento;
+    const ufTxt = uf
+      ? `Último fechamento (${uf.date}): esperado ${moneyBR(uf.expected)}, contado ${moneyBR(uf.counted)}, diferença ${moneyBR(uf.difference)}.`
+      : 'Ainda não há fechamento de caixa registrado.';
+    return reply(`Caixa de hoje (${snap.data}): suprimentos (entradas) ${moneyBR(c.suprimentosHoje || 0)}, sangrias (saídas) ${moneyBR(c.sangriasHoje || 0)}, fechamentos hoje: ${c.fechamentosHoje || 0}. ${ufTxt}`, {
+      blocks: [
+        { label: 'Suprimentos hoje', value: moneyBR(c.suprimentosHoje || 0) },
+        { label: 'Sangrias hoje', value: moneyBR(c.sangriasHoje || 0) },
+        { label: 'Fechamentos hoje', value: String(c.fechamentosHoje || 0) }
+      ],
+      actions: [{ label: 'Abrir fechamento de caixa', route: 'vendas-conferencia-caixa' }, { label: 'Abrir PDV', href: 'pdv.html' }]
+    });
+  }
+
+  if (has('inativo', 'inativos', 'sem comprar', 'nao compra', 'não compra', 'sumido', 'parado')) {
+    const ina = snap.clientesInativos || { quantidade: 0, nomes: [] };
+    const lista = (ina.nomes || []).length ? ` Exemplos: ${ina.nomes.join(', ')}${ina.quantidade > ina.nomes.length ? '...' : ''}.` : '';
+    return reply(`Há ${ina.quantidade} cliente(s) cadastrado(s) sem compras registradas nos últimos 60 dias.${lista}`, {
+      blocks: [
+        { label: 'Clientes inativos', value: String(ina.quantidade), sub: 'sem compras em 60 dias' },
+        { label: 'Clientes cadastrados', value: String(snap.cadastros.clientes) }
+      ],
+      actions: [{ label: 'Abrir Clientes', route: 'clientes' }]
+    });
+  }
+
+  if (has('margem', 'lucro', 'rentabilidade', 'custo')) {
+    const m = snap.margem || { receitaMes: 0, custoMes: 0, lucroMes: 0, margemPct: 0 };
+    return reply(`Margem estimada do mês: receita ${moneyBR(m.receitaMes)}, custo dos produtos vendidos ${moneyBR(m.custoMes)}, lucro bruto ${moneyBR(m.lucroMes)} (margem ${m.margemPct}%). O cálculo usa o campo "custo" cadastrado em cada produto do ERP.`, {
+      blocks: [
+        { label: 'Receita do mês', value: moneyBR(m.receitaMes) },
+        { label: 'Lucro bruto', value: moneyBR(m.lucroMes), sub: `margem ${m.margemPct}%` },
+        { label: 'Custo dos produtos', value: moneyBR(m.custoMes) }
+      ],
+      actions: [{ label: 'Abrir Início', route: 'inicio' }, { label: 'Abrir Produtos', route: 'produtos' }]
+    });
+  }
+
+  if (has('suporte', 'ajuda tecnica', 'ajuda técnica', 'chamado', 'problema', 'nao funciona', 'não funciona', 'erro')) {
+    return reply('Suporte Daggo: descreva o que aconteceu com o máximo de detalhes (tela, mensagem de erro e horário). Enquanto isso, verifique se o servidor local está rodando, se o token de administrador está configurado e tente recarregar a página (Ctrl+F5). Você também pode abrir o suporte pelo botão "Suporte" no topo do ERP ou no ícone da Daggo IA.', {
+      blocks: [
+        { label: 'Servidor', value: storeInfo().type === 'redis' ? 'Redis' : 'Arquivo local' },
+        { label: 'Administrador', value: VIDEOS_ADMIN_TOKEN ? 'Configurado' : 'Token pendente' },
+        { label: 'IA externa', value: snap.iaExternaConfigurada ? 'Configurada' : 'Modo local' }
+      ],
+      actions: [{ label: 'Configurações gerais', route: 'config-gerais' }, { label: 'Verificar sistema', route: 'inicio' }]
+    });
+  }
+
+  if (has('catalogo digital', 'catálogo digital', 'loja online', 'pedidos do catalogo', 'pedido do catalogo')) {
+    const co = snap.catalogOrders || { total: 0, novos: 0 };
+    return reply(`Pedidos recebidos pelo catálogo digital: ${co.total} no total, ${co.novos} novo(s) aguardando preparo.`, {
+      blocks: [
+        { label: 'Pedidos do catálogo', value: String(co.total) },
+        { label: 'Novos', value: String(co.novos) }
+      ],
+      actions: [{ label: 'Monitor de pedidos', route: 'catalogo-monitor' }, { label: 'Configurar catálogo', route: 'catalogo-config' }]
+    });
+  }
+
   if (has('financeiro', 'caixa', 'dinheiro', 'saldo', 'fluxo')) {
     const r = snap.contasAReceber; const p = snap.contasAPagar || {totalAberto:0,totalVencido:0,abertas:0};
     return reply(`Financeiro: a receber em aberto ${moneyBR(r.totalAberto||0)} (${r.abertas} conta(s), ${r.vencidas} vencida(s)); a pagar em aberto ${moneyBR(p.totalAberto||0)} (${p.abertas} conta(s)).`, {
@@ -1316,7 +1463,75 @@ const localAssistantReply = (rawMessage, snap, auth) => {
     return reply(`Últimas vendas:\n${lines}`, { actions: [{ label: 'Ver vendas', route: 'vendas-relacao' }] });
   }
 
-  return reply(`Posso te ajudar com o dia a dia do ERP. Pergunte por exemplo: "vendas de hoje", "vendas do mês", "estoque baixo", "contas a receber vencidas", "contas a pagar", "entregas em rota", "produtos mais vendidos", "quantos clientes/produtos tenho", "últimas vendas" ou "resumo do dia".`);
+  return reply(`Posso te ajudar com o dia a dia do ERP. Pergunte por exemplo: "vendas de hoje", "vendas do mês", "estoque baixo", "contas a receber vencidas", "contas a pagar", "fechamento de caixa", "clientes inativos", "margem de lucro", "entregas em rota", "produtos mais vendidos", "pedidos do catálogo", "últimas vendas", "resumo do dia" ou "suporte".`);
+};
+
+// ---------- Daggo IA: chamada opcional a IA externa (API compatível com Anthropic) ----------
+const callExternalAssistant = async (message, snap, auth, history) => {
+  if (!AI_API_KEY) return null;
+  const system = [
+    'Você é a Daggo IA, assistente do ERP Daggo (gestão de vendas, estoque, financeiro, entregas e catálogo digital).',
+    'Responda sempre em português do Brasil, de forma objetiva e curta (até 4 frases).',
+    'Use apenas os números e fatos do contexto JSON abaixo; se o dado não existir, diga que não encontrou no sistema.',
+    `Perfil do usuário: ${auth.role}${auth.name ? ' (' + auth.name + ')' : ''}.`,
+    'Contexto do sistema (JSON):',
+    JSON.stringify(snap)
+  ].join('\n');
+  const hist = Array.isArray(history) ? history.slice(-8).map((h) => ({
+    role: h?.role === 'assistant' ? 'assistant' : 'user',
+    content: String(h?.content || h?.text || '').slice(0, 2000)
+  })).filter((h) => h.content) : [];
+  const body = {
+    model: AI_MODEL || 'claude-3-5-haiku-latest',
+    max_tokens: 600,
+    system,
+    messages: [...hist, { role: 'user', content: String(message || '').slice(0, 2000) }]
+  };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
+  try {
+    const base = String(AI_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
+    const res = await fetch(`${base}/v1/messages`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': AI_API_KEY,
+        'anthropic-version': '2023-06-01'
+      },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const text = Array.isArray(data?.content)
+      ? data.content.map((c) => (typeof c === 'string' ? c : String(c?.text || ''))).join('').trim()
+      : String(data?.text || data?.completion || '').trim();
+    if (!text) return null;
+    return text;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const handleAssistantChat = async (req, body) => {
+  const auth = await authorizeAssistant(req);
+  const rawMessage = String(body?.message || '').trim();
+  if (!rawMessage) throw new HttpError(400, 'Informe a mensagem.');
+  if (rawMessage.length > 2000) throw new HttpError(400, 'Mensagem muito longa (máximo 2000 caracteres).');
+  const snap = await assistantSnapshot(auth);
+  const local = localAssistantReply(rawMessage, snap, auth);
+  let payload = { ...local, source: 'local' };
+  if (AI_API_KEY) {
+    const external = await callExternalAssistant(rawMessage, snap, auth, body?.history);
+    if (external) {
+      payload = { ...local, source: 'ia', text: external, note: 'Respondido com IA externa usando os dados atuais do sistema.' };
+    } else {
+      payload = { ...local, note: 'IA externa indisponível no momento; respondido pela base local.' };
+    }
+  }
+  return { ok: true, ...payload };
 };
 
 const driverSaleSummary = (sale) => {
@@ -2572,7 +2787,7 @@ const buildCustomerCreditRelease = (customer, history, erp, today) => {
 };
 
 const handleGetCustomers = async () => {
-  const [customers, sales, erp] = await Promise.all([getCustomers(), getSales(), getErp()]);
+  const [customers, sales, erp, orders] = await Promise.all([getCustomers(), getSales(), getErp(), getOrders()]);
   const today = toSaoPauloDate(new Date());
   const enriched = customers.map((c) => {
     const history = customerSalesHistory(c, sales);
@@ -2580,19 +2795,38 @@ const handleGetCustomers = async () => {
     const ordered = history.slice().sort((a, b) => String(b?.criadoEm || '').localeCompare(String(a?.criadoEm || '')));
     const last = ordered[0]?.criadoEm || null;
     const creditoLiberacao = buildCustomerCreditRelease(c, history, erp, today);
+    const pedidosDoCliente = orders.filter(o => 
+      String(o.email || o.cliente?.email || '').trim().toLowerCase() === String(c.email || '').trim().toLowerCase()
+    ).map(formatOrderForAdmin).sort((a, b) => String(b.criadoEm || '').localeCompare(String(a.criadoEm || '')));
+
+    const paidOrders = pedidosDoCliente.filter((order) => order.status === 'pago');
+    const totalPago = paidOrders.reduce((sum, order) => sum + (order.pagoValor ?? (Number(order.total) || 0)), 0);
+
     return {
       ...c,
       historicoCompras: {
         quantidade: history.length,
         total,
-        ultimaCompra: last,
+        ultimaCompra: ordered[0]?.criadoEm || null,
         primeiraCompra: creditoLiberacao.primeiraCompra
       },
       creditoLiberacao,
-      compras: ordered.slice(0, 20)
+      compras: ordered.slice(0, 20),
+      pedidos: pedidosDoCliente,
+      totalPedidos: pedidosDoCliente.length,
+      pedidosPagos: paidOrders.length,
+      totalPago: Math.round(totalPago * 100) / 100
     };
   });
-  return { customers: enriched };
+  const summary = {
+    totalClientes: enriched.length,
+    clientesComPedidos: enriched.filter((c) => c.totalPedidos > 0).length,
+    totalPedidos: enriched.reduce((sum, c) => sum + c.totalPedidos, 0),
+    pedidosPagos: enriched.reduce((sum, c) => sum + c.pedidosPagos, 0),
+    pedidosAguardando: enriched.reduce((sum, c) => sum + c.pedidos.filter((o) => o.status !== 'pago').length, 0),
+    totalPago: Math.round(enriched.reduce((sum, c) => sum + c.totalPago, 0) * 100) / 100
+  };
+  return { customers: enriched, summary };
 };
 
 const normalizeDate = (value) => {
@@ -3040,7 +3274,7 @@ const handleAsaasWebhook = async (req, body) => {
 // ---------- PDV / Vendas ----------
 const PAYMENT_METHODS = new Set([
   'dinheiro', 'pix', 'pix_m', 'pix_pos', 'cartao_credito', 'cartao_debito',
-  'cheque', 'boleto', 'credito_loja', 'transferencia', 'vale', 'crediario', 'a_prazo', 'outro'
+  'cheque', 'boleto', 'credito_loja', 'transferencia', 'vale', 'crediario', 'a_prazo', 'pontos', 'outro'
 ]);
 const CASH_METHODS = new Set(['dinheiro']);
 
@@ -3685,6 +3919,17 @@ const CONFIG_KEYS = [
   { key:'APP_GITHUB_REPO', label:'GitHub repositório (usuario/repositorio)', group:'Atualizações (GitHub)', secret:false },
   { key:'APP_GITHUB_BRANCH', label:'GitHub branch (main)', group:'Atualizações (GitHub)', secret:false },
   { key:'APP_GITHUB_TOKEN', label:'GitHub Token (repo privado)', group:'Atualizações (GitHub)', secret:true },
+  { key:'AI_API_KEY', label:'Chave da IA externa (Anthropic/compatível)', group:'Daggo IA', secret:true },
+  { key:'AI_MODEL', label:'Modelo da IA externa', group:'Daggo IA', secret:false },
+  { key:'AI_BASE_URL', label:'URL base da IA externa (padr?o https://api.anthropic.com)', group:'Daggo IA', secret:false },
+  { key:'NUVEMSHOP_STORE_ID', label:'Nuvemshop Store ID', group:'Nuvemshop', secret:false },
+  { key:'NUVEMSHOP_TOKEN', label:'Nuvemshop Token de acesso', group:'Nuvemshop', secret:true },
+  { key:'EFI_CLIENT_ID', label:'EFI Client ID', group:'EFI (Pix/Boleto)', secret:false },
+  { key:'EFI_CLIENT_SECRET', label:'EFI Client Secret', group:'EFI (Pix/Boleto)', secret:true },
+  { key:'EFI_PIX_KEY', label:'EFI Chave Pix', group:'EFI (Pix/Boleto)', secret:false },
+  { key:'EFI_CERT_PATH', label:'EFI Caminho do certificado A1 (.p12/.pfx)', group:'EFI (Pix/Boleto)', secret:false },
+  { key:'EFI_CERT_PASSWORD', label:'EFI Senha do certificado A1', group:'EFI (Pix/Boleto)', secret:true },
+  { key:'EFI_SANDBOX', label:'EFI Ambiente sandbox (true/false)', group:'EFI (Pix/Boleto)', secret:false },
 ];
 
 function maskSecret(v) {
@@ -3749,6 +3994,651 @@ function getConfigKeysPayload(map) {
     })
   };
 }
+
+// ---------- Vitrine publica (catalogo digital) ----------
+const storefrontPayload = async () => {
+  const [produtos, erp] = await Promise.all([getProducts(PDV_CATALOG), getErp()]);
+  const prodKeys = productionStockKeys(erp);
+  const cfg = erp?.catalogConfig || {};
+  const enabled = cfg.enabled !== false;
+  const deliveryRates = (Array.isArray(erp?.deliveryRates) ? erp.deliveryRates : [])
+    .filter((r) => r && r.active !== false)
+    .map((r) => ({
+      name: String(r.name || '').trim(),
+      city: String(r.city || '').trim(),
+      fee: normalizeMoney(r.fee),
+      minOrder: normalizeMoney(r.minOrder),
+      note: String(r.note || '').trim()
+    }))
+    .filter((r) => r.name);
+  return {
+    ok: true,
+    enabled,
+    storeName: String(erp?.generalConfig?.companyName || erp?.settings?.storeName || 'Daggo Química').trim(),
+    catalogConfig: {
+      title: String(cfg.title || 'Catálogo Daggo').trim(),
+      description: String(cfg.description || '').trim(),
+      whatsapp: digitsOnly(cfg.whatsapp || ''),
+      showPrice: cfg.showPrice !== false,
+      delivery: cfg.delivery !== false,
+      pickup: cfg.pickup !== false,
+      note: String(cfg.note || '').trim()
+    },
+    produtos: enabled
+      ? produtos
+        .filter((p) => p.active !== false && !isProductionStockProduct(p, prodKeys))
+        .map((p) => ({ code: p.code, name: p.name, price: normalizeMoney(p.price), image: p.image || '' }))
+      : [],
+    deliveryRates
+  };
+};
+
+const handleCreateStorefrontOrder = async (body) => {
+  const erp = await getErp();
+  const cfg = erp?.catalogConfig || {};
+  if (cfg.enabled === false) throw new HttpError(403, 'O catálogo digital está desativado no momento.');
+  const customer = body?.customer || {};
+  const name = String(customer.name || customer.nome || body?.name || '').trim().slice(0, 120);
+  const phone = digitsOnly(customer.phone || customer.telefone || body?.phone || '').slice(0, 20);
+  const email = String(customer.email || body?.email || '').trim().toLowerCase().slice(0, 160);
+  const address = String(customer.address || customer.endereco || body?.address || '').trim().slice(0, 300);
+  const city = String(customer.city || customer.cidade || body?.city || '').trim().slice(0, 120);
+  const note = String(body?.note || '').trim().slice(0, 500);
+  const mode = String(body?.mode || body?.deliveryMode || 'retirada').trim().toLowerCase();
+  const isDelivery = mode === 'entrega' || mode === 'delivery' || body?.delivery === true;
+  if (name.length < 2) throw new HttpError(400, 'Informe seu nome.');
+  if (phone.length < 10) throw new HttpError(400, 'Informe um telefone/WhatsApp válido com DDD.');
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Informe um e-mail válido.');
+  if (isDelivery && cfg.delivery === false) throw new HttpError(400, 'Entrega não está disponível no catálogo.');
+  if (!isDelivery && cfg.pickup === false) throw new HttpError(400, 'Retirada não está disponível no catálogo.');
+  if (isDelivery && address.length < 5) throw new HttpError(400, 'Informe o endereço para entrega.');
+
+  const rawItems = Array.isArray(body?.items)
+    ? body.items
+    : (body?.items && typeof body.items === 'object' ? Object.entries(body.items).map(([code, qty]) => ({ code, qty })) : []);
+  if (!rawItems.length) throw new HttpError(400, 'Seu carrinho está vazio.');
+  if (rawItems.length > 200) throw new HttpError(400, 'Carrinho com itens demais.');
+
+  const [produtos, prodKeys] = [await getProducts(PDV_CATALOG), productionStockKeys(erp)];
+  const byCode = new Map(
+    produtos
+      .filter((p) => p.active !== false && !isProductionStockProduct(p, prodKeys))
+      .map((p) => [String(p.code || '').trim().toLowerCase(), p])
+  );
+  let subtotal = 0;
+  const lines = [];
+  for (const raw of rawItems) {
+    const code = String(raw?.code || raw?.codigo || '').trim();
+    const qty = Math.round(Number(raw?.qty ?? raw?.quantidade ?? 0));
+    const product = byCode.get(code.toLowerCase());
+    if (!product) throw new HttpError(400, `Produto indisponível: ${code || 'sem código'}.`);
+    if (!Number.isFinite(qty) || qty <= 0 || qty > 999) throw new HttpError(400, `Quantidade inválida para ${product.name}.`);
+    subtotal += product.price * qty;
+    lines.push(`${qty}x ${product.name} (${moneyBR(product.price * qty)})`);
+  }
+  subtotal = Math.round(subtotal * 100) / 100;
+
+  let rate = null;
+  if (isDelivery) {
+    const rateName = String(body?.deliveryRate || body?.rate || '').trim();
+    if (rateName) {
+      const rates = (Array.isArray(erp?.deliveryRates) ? erp.deliveryRates : []).filter((r) => r && r.active !== false);
+      rate = rates.find((r) => normalizePlaceKey(r.name) === normalizePlaceKey(rateName)) || null;
+      if (!rate) throw new HttpError(400, 'Taxa de entrega inválida para a região selecionada.');
+      const minOrder = normalizeMoney(rate.minOrder);
+      if (minOrder > 0 && subtotal < minOrder) {
+        throw new HttpError(400, `Pedido mínimo para ${rate.name}: ${moneyBR(minOrder)}.`);
+      }
+    }
+  }
+  const fee = rate ? normalizeMoney(rate.fee) : 0;
+  const total = Math.round((subtotal + fee) * 100) / 100;
+
+  const now = new Date();
+  const order = {
+    id: `ped-${Date.now().toString(36)}${randomInt(100, 999)}`,
+    date: toSaoPauloDate(now),
+    customer: name,
+    phone,
+    items: lines.join('; ').slice(0, 2000),
+    total,
+    status: 'novo',
+    note: [
+      email ? `E-mail: ${email}` : '',
+      isDelivery ? `Entrega: ${address}${city ? `, ${city}` : ''}` : 'Retirada na loja',
+      rate ? `Taxa de entrega: ${rate.name} (${moneyBR(fee)})` : '',
+      note ? `Obs.: ${note}` : '',
+      'Origem: loja online'
+    ].filter(Boolean).join(' | ').slice(0, 2000),
+    createdAt: now.toISOString(),
+    origin: 'storefront'
+  };
+  const catalogOrders = Array.isArray(erp.catalogOrders) ? erp.catalogOrders : [];
+  await saveErp({ ...erp, catalogOrders: [...catalogOrders, order] });
+  try {
+    await upsertCustomer({ nome: name, email, telefone: phone, endereco: address, cidade: city }, 'pedido');
+  } catch (error) {
+    console.error(`[storefront] falha ao salvar cliente do pedido ${order.id}: ${error.message}`);
+  }
+  return {
+    ok: true,
+    order: { id: order.id, date: order.date, status: order.status, total: order.total },
+    whatsapp: digitsOnly(cfg.whatsapp || '')
+  };
+};
+
+// ---------- Nuvemshop (sincronizacao de pedidos, estoque e categorias) ----------
+const nvsText = (value) => {
+  if (value && typeof value === 'object') {
+    return String(value.pt || value['pt-BR'] || value.es || value.en || Object.values(value).find(Boolean) || '').trim();
+  }
+  return String(value ?? '').trim();
+};
+
+const nuvemshopFetch = async (storeId, token, route, timeoutMs = 20000) => {
+  const url = `https://api.nuvemshop.com.br/v1/${encodeURIComponent(storeId)}${route}`;
+  let response;
+  try {
+    response = await fetchComTimeout(url, {
+      headers: {
+        Authentication: `bearer ${token}`,
+        'User-Agent': 'DaggoQuimica/1.0 (erp@daggochem.com)',
+        Accept: 'application/json'
+      }
+    }, timeoutMs);
+  } catch (error) {
+    throw new HttpError(502, `Não foi possível falar com a Nuvemshop: ${error.message}`);
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      throw new HttpError(502, 'Nuvemshop recusou as credenciais (confira o Store ID e o token de acesso).');
+    }
+    const msg = nvsText(data?.message || data?.error || (Array.isArray(data?.errors) ? data.errors.join(' ') : '')) || `HTTP ${response.status}`;
+    throw new HttpError(502, `Nuvemshop: ${msg}`);
+  }
+  return Array.isArray(data) ? data : (Array.isArray(data?.data) ? data.data : []);
+};
+
+const mapNuvemshopOrderStatus = (order) => {
+  const status = String(order?.status || '').toLowerCase();
+  const pay = String(order?.payment_status || '').toLowerCase();
+  const ship = String(order?.shipping_status || '').toLowerCase();
+  if (status === 'cancelled' || status === 'canceled') return 'cancelado';
+  if (ship === 'delivered') return 'entregue';
+  if (ship === 'shipped' || status === 'closed') return 'enviado';
+  if (pay === 'paid') return 'pago';
+  return 'pendente';
+};
+
+const handleNuvemshopSync = async (body) => {
+  const erp = await getErp();
+  const cfg = erp?.nuvemshopConfig || {};
+  const storeId = digitsOnly(body?.storeId || cfg.storeId || process.env.NUVEMSHOP_STORE_ID || '').slice(0, 30);
+  const token = String(body?.token || cfg.token || process.env.NUVEMSHOP_TOKEN || '').trim();
+  if (!storeId || !token) {
+    throw new HttpError(400, 'Informe o Store ID e o token de acesso da Nuvemshop (ou configure NUVEMSHOP_STORE_ID e NUVEMSHOP_TOKEN no servidor).');
+  }
+  const today = toSaoPauloDate(new Date());
+  const errors = [];
+  const safeFetch = async (route) => {
+    try { return await nuvemshopFetch(storeId, token, route); }
+    catch (error) { errors.push(error.message); return null; }
+  };
+  const [ordersRaw, productsRaw, categoriesRaw] = await Promise.all([
+    safeFetch('/orders?per_page=200&page=1'),
+    safeFetch('/products?per_page=200&page=1'),
+    safeFetch('/categories?per_page=200&page=1')
+  ]);
+  if (ordersRaw === null && productsRaw === null && categoriesRaw === null) {
+    throw new HttpError(502, errors[0] || 'Falha ao sincronizar com a Nuvemshop.');
+  }
+
+  const orders = (ordersRaw || []).map((o) => {
+    const num = o?.number ?? o?.id;
+    const created = String(o?.created_at || '').slice(0, 10);
+    const items = Array.isArray(o?.products)
+      ? o.products.map((p) => `${p?.quantity || 1}x ${nvsText(p?.name) || 'Produto'}`).filter(Boolean).join('; ')
+      : '';
+    const pay = String(o?.payment_status || '').toLowerCase();
+    const ship = String(o?.shipping_status || '').toLowerCase();
+    return {
+      id: `nvp-${o?.id}`,
+      number: `#${num}`,
+      date: /^\d{4}-\d{2}-\d{2}$/.test(created) ? created : today,
+      customer: String(o?.contact_name || o?.customer?.name || `Cliente #${num}`).trim().slice(0, 120),
+      total: normalizeMoney(o?.total),
+      status: mapNuvemshopOrderStatus(o),
+      note: [
+        items,
+        o?.contact_email ? `E-mail: ${o.contact_email}` : '',
+        o?.contact_phone ? `Tel.: ${o.contact_phone}` : '',
+        pay ? `Pagamento: ${pay}` : '',
+        ship ? `Envio: ${ship}` : ''
+      ].filter(Boolean).join(' | ').slice(0, 1000)
+    };
+  }).filter((o) => o.id && o.id !== 'nvp-undefined');
+
+  const stockItems = [];
+  for (const p of (productsRaw || [])) {
+    const name = nvsText(p?.name) || `Produto #${p?.id}`;
+    const variants = Array.isArray(p?.variants) && p.variants.length
+      ? p.variants
+      : [{ id: p?.id, sku: p?.sku || '', stock: p?.stock ?? 0, values: [] }];
+    for (const v of variants) {
+      const vals = Array.isArray(v?.values)
+        ? v.values.map((x) => nvsText(x?.pt || x?.name || x)).filter(Boolean).join('/')
+        : '';
+      stockItems.push({
+        id: `nvs-${v?.id || p?.id}`,
+        product: (vals ? `${name} (${vals})` : name).slice(0, 160),
+        sku: String(v?.sku || '').trim().slice(0, 80),
+        stock: Number(v?.stock ?? 0) || 0,
+        syncedAt: today,
+        status: 'sincronizado',
+        note: `Nuvemshop produto ${p?.id}${v?.id ? ` / variante ${v.id}` : ''}`
+      });
+    }
+  }
+
+  const categories = (categoriesRaw || []).map((c) => {
+    const parent = Array.isArray(c?.parent) ? c.parent : null;
+    return {
+      id: `nvc-${c?.id}`,
+      name: (nvsText(c?.name) || `Categoria #${c?.id}`).slice(0, 120),
+      externalId: String(c?.id ?? ''),
+      parent: parent ? (nvsText(parent.name) || String(parent.id ?? '')) : '',
+      active: true
+    };
+  }).filter((c) => c.externalId);
+
+  const lastSyncAt = new Date().toISOString();
+  await saveErp({
+    ...erp,
+    nuvemshopOrders: orders,
+    nuvemshopStock: stockItems,
+    nuvemshopCategories: categories,
+    nuvemshopConfig: { ...cfg, storeId, token, lastSyncAt }
+  });
+  const counts = { orders: orders.length, stock: stockItems.length, categories: categories.length };
+  return { ok: true, imported: counts, counts, lastSyncAt, errors: errors.slice(0, 3) };
+};
+
+// ---------- EFI (Pix e boleto) ----------
+const efiReadConfig = async () => {
+  const erp = await getErp();
+  const cfg = erp?.efiConfig || {};
+  const sandboxEnv = process.env.EFI_SANDBOX;
+  const sandbox = sandboxEnv !== undefined && String(sandboxEnv).trim() !== ''
+    ? /^(1|true|sim|yes)$/i.test(String(sandboxEnv).trim())
+    : cfg.sandbox !== false;
+  return {
+    clientId: String(process.env.EFI_CLIENT_ID || cfg.clientId || '').trim(),
+    clientSecret: String(process.env.EFI_CLIENT_SECRET || cfg.clientSecret || '').trim(),
+    pixKey: String(process.env.EFI_PIX_KEY || cfg.pixKey || '').trim(),
+    sandbox
+  };
+};
+
+const efiTlsOptions = async () => {
+  const certPath = String(process.env.EFI_CERT_PATH || '').trim();
+  const certB64 = String(process.env.EFI_CERT_BASE64 || '').trim();
+  const keyPath = String(process.env.EFI_KEY_PATH || '').trim();
+  const passphrase = String(process.env.EFI_CERT_PASSWORD || '') || undefined;
+  if (certPath && keyPath) {
+    try {
+      const [cert, key] = await Promise.all([fs.readFile(path.resolve(certPath)), fs.readFile(path.resolve(keyPath))]);
+      return { cert, key };
+    } catch {
+      throw new HttpError(503, 'Certificado/chave PEM da EFI não encontrados nos caminhos EFI_CERT_PATH / EFI_KEY_PATH.');
+    }
+  }
+  if (certPath) {
+    try { return { pfx: await fs.readFile(path.resolve(certPath)), passphrase }; }
+    catch { throw new HttpError(503, `Certificado A1 da EFI não encontrado em EFI_CERT_PATH (${certPath}).`); }
+  }
+  if (certB64) {
+    try {
+      const pfx = Buffer.from(certB64, 'base64');
+      if (!pfx.length) throw new Error('vazio');
+      return { pfx, passphrase };
+    } catch {
+      throw new HttpError(503, 'EFI_CERT_BASE64 inválido.');
+    }
+  }
+  throw new HttpError(503, 'Certificado A1 da EFI não configurado. Defina EFI_CERT_PATH (arquivo .p12/.pfx) ou EFI_CERT_BASE64 no servidor.');
+};
+
+const efiErrorDetail = (response) => {
+  const d = response?.data;
+  const msg = d?.error_description
+    || d?.error?.message
+    || d?.message
+    || (Array.isArray(d?.errors) ? d.errors.map((e) => e?.message || e?.description || e).join(' ') : '')
+    || (typeof d?.nome === 'string' ? d.nome : '')
+    || response?.text
+    || '';
+  return String(msg || `HTTP ${response?.status || 'sem resposta'}`).slice(0, 300);
+};
+
+const efiRequest = (options, tlsOptions, bodyObj) => new Promise((resolve) => {
+  const payload = bodyObj !== undefined ? JSON.stringify(bodyObj) : null;
+  const req = https.request({
+    method: options.method || 'GET',
+    hostname: options.hostname,
+    path: options.path,
+    headers: {
+      Accept: 'application/json',
+      ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}),
+      ...(options.headers || {})
+    },
+    agent: new https.Agent({ ...tlsOptions, keepAlive: false }),
+    timeout: 20000
+  }, (resp) => {
+    const chunks = [];
+    resp.on('data', (chunk) => chunks.push(chunk));
+    resp.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8');
+      let data = null;
+      try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+      const status = resp.statusCode || 0;
+      resolve({ status, ok: status >= 200 && status < 300, data, text });
+    });
+  });
+  req.on('timeout', () => { req.destroy(new Error('Tempo esgotado ao falar com a EFI.')); });
+  req.on('error', (error) => {
+    resolve({ status: 0, ok: false, data: null, text: `Falha de conexão com a EFI: ${error.message}` });
+  });
+  if (payload) req.write(payload);
+  req.end();
+});
+
+const efiAccessToken = async ({ tlsOptions, sandbox, kind }, cfg) => {
+  const base = kind === 'pix'
+    ? (sandbox ? 'https://pix-h.api.efi.com.br' : 'https://pix.api.efi.com.br')
+    : (sandbox ? 'https://cobrancas-h.api.efi.com.br' : 'https://cobrancas.api.efi.com.br');
+  const hostname = new URL(base).hostname;
+  const tokenPath = kind === 'pix' ? '/oauth2/token' : '/v2/authorize';
+  const basic = Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString('base64');
+  const response = await efiRequest({
+    method: 'POST',
+    hostname,
+    path: tokenPath,
+    headers: { Authorization: `Basic ${basic}` }
+  }, tlsOptions, { grant_type: 'client_credentials' });
+  if (!response.ok || !response.data?.access_token) {
+    throw new HttpError(502, `EFI recusou as credenciais: ${efiErrorDetail(response)}`);
+  }
+  return { token: response.data.access_token, hostname };
+};
+
+const handleEfiPix = async (body) => {
+  const cfg = await efiReadConfig();
+  if (!cfg.clientId || !cfg.clientSecret) {
+    throw new HttpError(503, 'EFI não configurada no servidor. Defina EFI_CLIENT_ID e EFI_CLIENT_SECRET (ou preencha em Configurações → EFI).');
+  }
+  if (!cfg.pixKey) {
+    throw new HttpError(503, 'Chave Pix da EFI não configurada. Defina EFI_PIX_KEY (ou preencha a chave Pix em Configurações → EFI).');
+  }
+  const valor = normalizeMoney(body?.valor ?? body?.value);
+  if (!(valor > 0)) throw new HttpError(400, 'Informe um valor maior que zero.');
+  const tlsOptions = await efiTlsOptions();
+  const { token, hostname } = await efiAccessToken({ tlsOptions, sandbox: cfg.sandbox, kind: 'pix' }, cfg);
+  let txid = String(body?.txid || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 35);
+  if (txid.length < 26) txid = `${Date.now().toString(36)}${randomBytes(14).toString('hex')}`.slice(0, 35).padEnd(26, '0');
+  const expiracao = Math.min(3600, Math.max(300, Math.round(Number(body?.expiracao || 3600))));
+  const devedorNome = String(body?.cliente?.nome || body?.nome || '').trim().slice(0, 120);
+  const devedorDoc = digitsOnly(body?.cliente?.cpfCnpj || body?.cpfCnpj || '');
+  const cob = {
+    calendario: { expiracao },
+    valor: { original: valor.toFixed(2) },
+    chave: cfg.pixKey,
+    solicitacaoPagador: String(body?.descricao || body?.description || 'Cobrança Daggo Química').trim().slice(0, 140)
+  };
+  if (devedorNome && [11, 14].includes(devedorDoc.length)) {
+    cob.devedor = { nome: devedorNome, [devedorDoc.length === 11 ? 'cpf' : 'cnpj']: devedorDoc };
+  }
+  const cobRes = await efiRequest({
+    method: 'PUT',
+    hostname,
+    path: `/v2/cob/${txid}`,
+    headers: { Authorization: `Bearer ${token}` }
+  }, tlsOptions, cob);
+  if (!cobRes.ok) throw new HttpError(502, `EFI (Pix) recusou a cobrança: ${efiErrorDetail(cobRes)}`);
+  const locId = cobRes.data?.loc?.id;
+  let pixCopiaECola = '';
+  let qrImage = '';
+  if (locId) {
+    const qrRes = await efiRequest({
+      method: 'GET',
+      hostname,
+      path: `/v2/loc/${encodeURIComponent(locId)}/qrcode`,
+      headers: { Authorization: `Bearer ${token}` }
+    }, tlsOptions);
+    if (qrRes.ok) {
+      pixCopiaECola = String(qrRes.data?.qrcode || '');
+      qrImage = String(qrRes.data?.imagemQrcode || '');
+    }
+  }
+  return {
+    ok: true,
+    charge: {
+      provider: 'efi',
+      type: 'pix',
+      sandbox: cfg.sandbox,
+      txid,
+      status: String(cobRes.data?.status || 'ATIVA'),
+      valor,
+      locId: locId || null,
+      location: String(cobRes.data?.loc?.location || ''),
+      pixCopiaECola,
+      qrImage,
+      criacao: String(cobRes.data?.calendario?.criacao || ''),
+      expiracao
+    }
+  };
+};
+
+const handleEfiBoleto = async (body) => {
+  const cfg = await efiReadConfig();
+  if (!cfg.clientId || !cfg.clientSecret) {
+    throw new HttpError(503, 'EFI não configurada no servidor. Defina EFI_CLIENT_ID e EFI_CLIENT_SECRET (ou preencha em Configurações → EFI).');
+  }
+  const valor = normalizeMoney(body?.valor ?? body?.value);
+  if (!(valor > 0)) throw new HttpError(400, 'Informe um valor maior que zero.');
+  const venc = String(body?.vencimento || body?.dueDate || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(venc) || Number.isNaN(new Date(`${venc}T12:00:00-03:00`).getTime())) {
+    throw new HttpError(400, 'Informe o vencimento no formato AAAA-MM-DD.');
+  }
+  if (venc < toSaoPauloDate(new Date())) throw new HttpError(400, 'O vencimento não pode ser anterior a hoje.');
+  const cliente = body?.cliente || body?.customer || body || {};
+  const nome = String(cliente.nome || cliente.name || '').trim().slice(0, 120);
+  const email = String(cliente.email || '').trim().toLowerCase();
+  const doc = digitsOnly(cliente.cpfCnpj || cliente.cpf || cliente.cnpj || cliente.document || '');
+  const tel = digitsOnly(cliente.telefone || cliente.phone || cliente.celular || '').slice(0, 20);
+  if (nome.length < 3) throw new HttpError(400, 'Informe o nome do cliente.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Informe um e-mail válido do cliente.');
+  if (![11, 14].includes(doc.length)) throw new HttpError(400, 'Informe um CPF ou CNPJ válido do cliente.');
+  const descricao = String(body?.descricao || body?.description || 'Cobrança Daggo Química').trim().slice(0, 140);
+  const mensagem = String(body?.mensagem || body?.message || '').trim().slice(0, 200);
+  const tlsOptions = await efiTlsOptions();
+  const { token, hostname } = await efiAccessToken({ tlsOptions, sandbox: cfg.sandbox, kind: 'boleto' }, cfg);
+  const bankingBillet = {
+    expire_at: venc,
+    customer: {
+      name: nome,
+      email,
+      ...(doc.length === 11 ? { cpf: doc } : { cnpj: doc }),
+      ...(tel ? { phone_number: tel } : {})
+    }
+  };
+  if (mensagem) bankingBillet.message = mensagem;
+  const res = await efiRequest({
+    method: 'POST',
+    hostname,
+    path: '/v2/charge/one-step',
+    headers: { Authorization: `Bearer ${token}` }
+  }, tlsOptions, {
+    items: [{ name: descricao, value: Math.round(valor * 100), amount: 1 }],
+    payment: { banking_billet: bankingBillet }
+  });
+  if (!res.ok) throw new HttpError(502, `EFI (boleto) recusou a cobrança: ${efiErrorDetail(res)}`);
+  const d = res.data?.data || res.data || {};
+  const boleto = {
+    provider: 'efi',
+    type: 'boleto',
+    sandbox: cfg.sandbox,
+    chargeId: String(d.charge_id ?? res.data?.code ?? ''),
+    barcode: String(d.barcode || ''),
+    link: String(d.link || ''),
+    billetLink: String(d.billet_link || ''),
+    pdfUrl: String(d.pdf?.charge || ''),
+    expireAt: String(d.expire_at || venc),
+    status: String(d.status || 'waiting'),
+    total: normalizeMoney(d.total ?? valor),
+    customer: nome,
+    description: descricao
+  };
+  if (body?.save !== false) {
+    try {
+      const erp = await getErp();
+      const boletos = Array.isArray(erp.boletos) ? erp.boletos : [];
+      const id = `bol-${boleto.chargeId || Date.now().toString(36)}`;
+      await saveErp({
+        ...erp,
+        boletos: [
+          ...boletos.filter((b) => String(b?.id || '') !== id),
+          {
+            id,
+            customer: nome,
+            description: descricao,
+            amount: boleto.total,
+            dueDate: venc,
+            status: 'pendente',
+            paidAt: '',
+            linha: boleto.barcode,
+            note: `EFI ${boleto.chargeId}`,
+            efiChargeId: boleto.chargeId,
+            boletoLink: boleto.billetLink || boleto.link || ''
+          }
+        ]
+      });
+    } catch (error) {
+      console.error('[efi/boleto] falha ao salvar boleto no ERP:', error?.message || error);
+    }
+  }
+  return { ok: true, boleto };
+};
+
+// ---------- Asaas (boleto avulso e remessa) ----------
+const handleAsaasBoleto = async (body) => {
+  if (!(process.env.ASAAS_API_KEY || process.env.ASAAS_TOKEN)) {
+    throw new HttpError(400, 'Asaas não configurado no servidor.');
+  }
+  const cliente = body?.cliente || body?.customer || body || {};
+  const nome = String(cliente.nome || cliente.name || '').trim().slice(0, 120);
+  const email = String(cliente.email || '').trim().toLowerCase();
+  const doc = digitsOnly(cliente.cpfCnpj || cliente.cpf || cliente.cnpj || cliente.document || '');
+  const tel = digitsOnly(cliente.telefone || cliente.phone || cliente.celular || '').slice(0, 20);
+  const valor = normalizeMoney(body?.valor ?? body?.value ?? body?.amount);
+  const venc = String(body?.vencimento || body?.dueDate || '').trim();
+  if (nome.length < 3) throw new HttpError(400, 'Informe o nome do cliente.');
+  if (!(valor > 0)) throw new HttpError(400, 'Informe um valor maior que zero.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(venc) || Number.isNaN(new Date(`${venc}T12:00:00-03:00`).getTime())) {
+    throw new HttpError(400, 'Informe o vencimento no formato AAAA-MM-DD.');
+  }
+  if (venc < toSaoPauloDate(new Date())) throw new HttpError(400, 'O vencimento não pode ser anterior a hoje.');
+  if (![11, 14].includes(doc.length)) throw new HttpError(400, 'Informe um CPF ou CNPJ válido do cliente.');
+  const descricao = String(body?.descricao || body?.description || 'Boleto — Daggo Química').trim().slice(0, 140);
+  const customerId = await findOrCreateCustomer({
+    nome,
+    email: email || `${doc}@daggo.local`,
+    cpfCnpj: doc,
+    telefone: tel
+  });
+  const payment = await createBoletoPayment({
+    customerId,
+    value: valor,
+    dueDate: venc,
+    description: descricao,
+    externalReference: String(body?.externalReference || '').trim().slice(0, 80)
+  });
+  const field = await getIdentificationField(payment.id);
+  const boleto = {
+    paymentId: payment.id,
+    customerId,
+    customer: nome,
+    value: valor,
+    dueDate: venc,
+    description: descricao,
+    invoiceUrl: payment.invoiceUrl || '',
+    bankSlipUrl: payment.bankSlipUrl || '',
+    linha: field.linha || '',
+    digits: field.digits || '',
+    nossoNumero: field.nossoNumero || payment.nossoNumero || ''
+  };
+  if (body?.save !== false) {
+    try {
+      const erp = await getErp();
+      const boletos = Array.isArray(erp.boletos) ? erp.boletos : [];
+      await saveErp({
+        ...erp,
+        boletos: [
+          ...boletos.filter((b) => String(b?.asaasPaymentId || '') !== payment.id),
+          {
+            id: `bol-${payment.id}`,
+            customer: nome,
+            description: descricao,
+            amount: valor,
+            dueDate: venc,
+            status: 'pendente',
+            paidAt: '',
+            linha: boleto.linha,
+            note: `Asaas ${payment.id}`,
+            asaasPaymentId: payment.id,
+            invoiceUrl: boleto.invoiceUrl,
+            bankSlipUrl: boleto.bankSlipUrl
+          }
+        ]
+      });
+    } catch (error) {
+      console.error('[asaas/boleto] falha ao salvar boleto no ERP:', error?.message || error);
+    }
+  }
+  return { ok: true, boleto };
+};
+
+const handleAsaasRemessa = async (body) => {
+  const erp = await getErp();
+  const boletos = Array.isArray(erp.boletos) ? erp.boletos : [];
+  const pending = boletos.filter((b) => b && b.status !== 'pago' && b.status !== 'cancelado');
+  if (!pending.length) throw new HttpError(400, 'Não há boletos em aberto para gerar a remessa.');
+  const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = pending.map((b) => [
+    b.customer || '',
+    b.description || '',
+    (Number(b.amount) || 0).toFixed(2).replace('.', ','),
+    b.dueDate || '',
+    b.linha || '',
+    b.status || 'pendente'
+  ].map(csvEsc).join(';'));
+  const csv = ['Sacado;Descrição;Valor;Vencimento;Linha digitavel;Status', ...rows].join('\r\n');
+  const remittances = Array.isArray(erp.remittances) ? erp.remittances : [];
+  const total = Math.round(pending.reduce((sum, b) => sum + (Number(b.amount) || 0), 0) * 100) / 100;
+  const remittance = {
+    id: `rem-${Date.now().toString(36)}${randomInt(100, 999)}`,
+    date: toSaoPauloDate(new Date()),
+    bank: 'Asaas (arquivo local)',
+    agreement: String(body?.agreement || 'Asaas').trim().slice(0, 60),
+    seq: remittances.length + 1,
+    count: pending.length,
+    total,
+    status: 'gerada',
+    note: String(body?.note || `Remessa local gerada com ${pending.length} boleto(s) em aberto (envio bancário depende de integração habilitada).`).trim().slice(0, 500)
+  };
+  await saveErp({ ...erp, remittances: [...remittances, remittance] });
+  return { ok: true, remittance, csv, count: remittance.count, total };
+};
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -3890,6 +4780,8 @@ const server = http.createServer(async (req, res) => {
         videosAdminConfigurado: Boolean(VIDEOS_ADMIN_TOKEN),
         adminConfigurado: Boolean(VIDEOS_ADMIN_TOKEN),
         iaConfigurada: Boolean(AI_API_KEY),
+        nuvemshopConfigurado: Boolean(process.env.NUVEMSHOP_TOKEN || process.env.NUVEMSHOP_STORE_ID),
+        efiConfigurado: Boolean((process.env.EFI_CLIENT_ID || process.env.EFI_CLIENT_SECRET) && (process.env.EFI_CERT_PATH || process.env.EFI_CERT_BASE64)),
         armazenamento: storeInfo().type
       });
       return;
@@ -4143,7 +5035,8 @@ const server = http.createServer(async (req, res) => {
 
     const recChargeMatch = path.match(/^\/api\/finance\/receivables\/([^/]+)\/charge-whatsapp$/);
     if (req.method === 'POST' && recChargeMatch) {
-      if (VIDEOS_ADMIN_TOKEN) verifyAdmin(req);
+      // Removido bypass opcional: if (VIDEOS_ADMIN_TOKEN) verifyAdmin(req);
+      verifyAdmin(req);
       const recId = decodeURIComponent(recChargeMatch[1] || '');
       const erp = await getErp();
       const recs = Array.isArray(erp.receivables) ? erp.receivables : [];
@@ -4186,14 +5079,16 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && path === '/api/config/keys') {
-      if (VIDEOS_ADMIN_TOKEN) verifyAdmin(req);
+      // Removido bypass opcional: if (VIDEOS_ADMIN_TOKEN) verifyAdmin(req);
+      verifyAdmin(req);
       const map = await readEnvFileMap();
       json(res, 200, getConfigKeysPayload(map));
       return;
     }
 
     if (req.method === 'POST' && path === '/api/config/keys') {
-      if (VIDEOS_ADMIN_TOKEN) verifyAdmin(req);
+      // Removido bypass opcional: if (VIDEOS_ADMIN_TOKEN) verifyAdmin(req);
+      verifyAdmin(req);
       const body = await readJson(req, 200_000);
       const incoming = (body && typeof body === 'object' && body.keys && typeof body.keys === 'object') ? body.keys : body;
       const updates = {};
@@ -4361,7 +5256,8 @@ const server = http.createServer(async (req, res) => {
 
     const saleStatusMatch = path.match(/^\/api\/sales\/([^/]+)\/status$/);
     if (req.method === 'POST' && saleStatusMatch) {
-      try { verifyAdmin(req); } catch {}
+      // Removido bypass opcional: try { verifyAdmin(req); } catch {}
+      verifyAdmin(req);
       const saleId = decodeURIComponent(saleStatusMatch[1]);
       const body = await readJson(req).catch(() => ({}));
       const nextStatus = String(body.status || '').trim().toLowerCase();
@@ -4487,6 +5383,58 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const result = await handleCheckout(body);
       json(res, 201, result);
+      return;
+    }
+
+    if (req.method === 'GET' && path === '/api/storefront') {
+      json(res, 200, await storefrontPayload());
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/api/storefront/order') {
+      const body = await readJson(req);
+      const result = await handleCreateStorefrontOrder(body);
+      json(res, 201, result);
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/api/nuvemshop/sync') {
+      verifyAdmin(req);
+      const body = await readJson(req);
+      const result = await handleNuvemshopSync(body);
+      json(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/api/efi/pix') {
+      await authorizePdv(req);
+      const body = await readJson(req);
+      const result = await handleEfiPix(body);
+      json(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/api/efi/boleto') {
+      verifyAdmin(req);
+      const body = await readJson(req);
+      const result = await handleEfiBoleto(body);
+      json(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/api/asaas/boleto') {
+      verifyAdmin(req);
+      const body = await readJson(req);
+      const result = await handleAsaasBoleto(body);
+      json(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/api/asaas/remessa') {
+      verifyAdmin(req);
+      const body = await readJson(req);
+      const result = await handleAsaasRemessa(body);
+      json(res, 200, result);
       return;
     }
 

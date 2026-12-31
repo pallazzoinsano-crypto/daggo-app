@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#b3260a">
+  <meta name="theme-color" content="#2b2c26">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Daggo ERP">
@@ -15,73 +15,74 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="erp.css?v=95">
-  <link rel="stylesheet" href="ia.css?v=20">
+  <link rel="stylesheet" href="erp.css?v=103">
+  <link rel="stylesheet" href="ia.css?v=23">
 </head>
 <body>
   <div class="erp-app" id="erpApp">
-    <header class="topbar">
-      <button class="icon-btn topbar-icon" id="btnMenu" type="button" title="Abrir/fechar menu" aria-label="Menu"><span class="mi">menu</span></button>
-      <a class="brand" href="#inicio" aria-label="Daggo Sistema">
-        <span class="brand-logo"><span class="mi">hub</span></span>
-        <span class="brand-txt"><strong>Daggo</strong><small>Sistema ERP</small></span>
-      </a>
-      <div class="company-chip" id="companyChip"><span class="mi">storefront</span><span id="companyLabel">Daggo Química</span></div>
-      <div class="top-search"><span class="mi">search</span><input id="topMenuSearch" type="text" placeholder="Buscar no menu..." autocomplete="off"></div>
-      <div class="top-actions">
-        <a class="top-btn" href="entregador.html" target="_blank" rel="noopener" title="Abrir app do entregador (Daggo Entregas)" aria-label="Abrir app do entregador (Daggo Entregas)"><span class="mi">airport_shuttle</span></a>
-        <a class="top-btn" href="pdv.html" target="_blank" rel="noopener" title="Abrir PDV" aria-label="Abrir PDV"><span class="mi">point_of_sale</span></a>
-        <button class="top-btn" id="btnRefresh" type="button" title="Recarregar dados"><span class="mi">refresh</span></button>
-        <button class="top-btn primary" id="btnSave" type="button" title="Salvamento automático ativo — toque para salvar agora"><span class="mi">cloud_done</span><span class="hide-sm">Salvo</span></button>
-        <button class="icon-btn topbar-icon" id="btnConfig" type="button" title="Configurar token do servidor" aria-label="Token"><span class="mi">settings</span></button>
-      </div>
-    </header>
-
-    <div class="erp-body">
-      <aside class="sidebar" id="sidebar" aria-label="Módulos do sistema">
-        <nav id="erpMenu" class="menu"></nav>
-        <div class="sidebar-foot">
-          <div class="foot-dot"></div>
-          <div>
-            <strong id="footTitle">Servidor local</strong>
-            <small id="footSub">Dados salvos no PC</small>
-          </div>
+    <div class="erp-frame">
+      <aside class="sidebar" aria-label="Módulos do sistema">
+        <div class="sidebar-brand">
+          <div class="brand-logo"><span class="mi">science</span></div>
+          <div class="brand-txt"><strong>Daggo</strong><small>Química • ERP</small></div>
+          <button class="icon-btn sidebar-toggle" id="btnMenu" type="button" aria-label="Recolher/expandir menu"><span class="mi">chevron_left</span></button>
         </div>
-        <div class="sidebar-update" id="sidebarUpdate" style="margin:10px 12px 14px;padding:12px;border:1px solid rgba(255,255,255,.08);border-radius:10px;background:rgba(255,255,255,.03)">
-          <div style="display:flex;gap:10px;align-items:flex-start">
-            <span class="mi" style="color:#f07a2c;font-size:20px;line-height:1.2">system_update</span>
-            <div style="min-width:0">
-              <strong style="display:block;font-size:13px;color:#f3f3f3">Atualizações</strong>
-              <small id="updateStatus" style="display:block;color:#bdbdbd;margin-top:2px;line-height:1.3">Verificando...</small>
-            </div>
-          </div>
-          <button class="btn sm ghost" id="btnAppUpdate" type="button" style="width:100%;justify-content:center;margin-top:10px">
-            <span class="mi">download</span><span id="btnAppUpdateLabel">Atualizar agora</span>
-          </button>
+        <nav class="menu" id="erpMenu" aria-label="Navegação principal"></nav>
+        <div class="sidebar-week">
+          <small>CAIXA DA SEMANA</small>
+          <strong id="companyLabel">Daggo Química</strong>
+          <div class="week-bars" aria-hidden="true"><i style="height:35%"></i><i style="height:50%"></i><i style="height:45%"></i><i style="height:65%"></i><i style="height:60%"></i><i style="height:85%"></i><i class="hot" style="height:40%"></i></div>
+          <div class="sync-row"><span class="mi">sync</span> Sincronização <span class="sync-on" aria-hidden="true"></span></div>
+        </div>
+        <div class="sidebar-foot">
+          <div class="foot-avatar">T<span class="foot-dot"></span></div>
+          <div><strong>Thalles</strong><small>Daggo Química</small></div>
         </div>
       </aside>
-      <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+      <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
 
-      <main class="content">
-        <div class="content-head">
-          <div class="head-titles">
-            <div class="crumb" id="crumb"></div>
-            <h1 id="pageTitle">Início</h1>
-            <p id="pageSub">Visão geral do sistema.</p>
+      <div class="main-col">
+        <header class="topbar">
+          <div class="top-crumb" id="topCrumb">Daggo / ERP</div>
+          <label class="top-search">
+            <span class="mi">search</span>
+            <input id="topMenuSearch" type="search" placeholder="Buscar no menu..." autocomplete="off" aria-label="Buscar módulos">
+            <kbd>Ctrl K</kbd>
+          </label>
+          <div class="top-actions">
+            <button class="top-btn icon-only" id="btnAppUpdate" type="button" title="Atualizar aplicativo" aria-label="Atualizar aplicativo"><span class="mi">system_update</span></button>
+            <button class="top-btn icon-only" id="btnRefresh" type="button" title="Recarregar dados"><span class="mi">refresh</span></button>
+            <button class="top-btn icon-only" id="btnConfig" type="button" title="Token / configurações"><span class="mi">settings</span></button>
+            <button class="top-btn primary" id="btnSave" type="button" title="Salvar"><span class="mi">cloud_done</span><span class="hide-sm">Salvo</span></button>
+            <div class="top-avatar" aria-hidden="true">T</div>
           </div>
-          <div class="page-actions" id="pageActions"></div>
-        </div>
-        <div id="page" class="page"><div class="loading"><span class="mi spin">sync</span> Carregando sistema...</div></div>
-      </main>
+        </header>
+
+        <main class="content">
+          <div class="content-head">
+            <div>
+              <div class="crumb" id="crumb">Daggo ERP</div>
+              <h1 id="pageTitle">Início</h1>
+              <p id="pageSub">Visão geral do sistema.</p>
+            </div>
+            <div class="page-actions" id="pageActions"></div>
+          </div>
+          <div id="page">
+            <div class="card"><div class="card-body"><div class="empty"><span class="mi">hourglass_empty</span><strong>Carregando sistema...</strong></div></div></div>
+          </div>
+          <div id="updateStatus" hidden></div>
+        </main>
+      </div>
     </div>
   </div>
 
   <div id="modalRoot"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
   <script src="vendor/leaflet/leaflet.js"></script>
   <script src="brasil-mapa.js?v=1"></script>
-  <script src="ia.js?v=23"></script>
+  <script src="ia.js?v=24"></script>
   <script src="pwa-update.js?v=22"></script>
-  <script src="erp.js?v=183"></script>
+  <script src="erp.js?v=107"></script>
 </body>
 </html>

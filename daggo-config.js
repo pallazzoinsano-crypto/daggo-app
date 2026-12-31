@@ -8,7 +8,7 @@
 (function () {
   'use strict';
   var KEY = 'daggo:server';
-  var DEFAULT_SERVER = 'http://192.168.0.126:3000';
+  var DEFAULT_SERVER = 'http://localhost:3000';
 
   function normalize(value) {
     var v = String(value || '').trim();
