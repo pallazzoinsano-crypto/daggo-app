@@ -70,7 +70,8 @@
     erpOnline: false,
     erpError: '',
     erpAuthOk: null,
-    cart: loadCart(),
+    // Comeca com carrinho vazio ao abrir o PDV (evita itens antigos reaparecendo).
+    cart: [],
     customer: loadCustomer(),
     seller: localStorage.getItem(SELLER_KEY) || '',
     sellerToken: localStorage.getItem(SELLER_TOKEN_KEY) || '',
@@ -4126,6 +4127,9 @@
 
   function init() {
     initAppUpdates().catch(() => {});
+    // Limpa carrinho persistido antigo para nao reaparecer ao abrir.
+    try { localStorage.removeItem(CART_KEY); } catch {}
+    state.cart = [];
     state.closingData = null;
     state.closingLoading = false;
     state.closingError = '';
