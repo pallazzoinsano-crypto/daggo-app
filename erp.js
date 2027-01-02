@@ -813,27 +813,16 @@
           </div>
 
           <div class="card cad-card">
-            <div class="cad-section-head"><div><h3><span class="mi" style="font-size:18px;vertical-align:-3px;margin-right:6px;color:var(--orange);">factory</span>Produção</h3><p class="muted">Marque para liberar o acesso ao app Daggo Produção. O código gerado aqui é o único jeito de entrar no app.</p></div></div>
-            <div class="cad-grid">
-              <div class="field cad-col-4"><span>Acesso ao app Produção</span>
-                <label class="check" style="margin-top:8px;min-width:190px;"><input type="checkbox" id="uProduction"${u.production ? ' checked' : ''}><span><strong>Produção</strong></span></label>
-                <small class="muted" style="display:block;margin-top:6px;font-size:11px;">Ao marcar, o código de acesso do app Produção é gerado automaticamente.</small>
-              </div>
-              <div class="field cad-col-8" id="uProdCodeWrap" style="${u.production ? '' : 'display:none;'}">
-                <span>Código de acesso ao app Produção</span>
-                <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap;">
-                  <input class="input" id="uProdCode" readonly value="${esc(u.accessCode||'')}" placeholder="Gerado ao marcar Produção" style="flex:1;min-width:160px;">
-                  <button type="button" class="btn" id="uProdCopy"><span class="mi">content_copy</span>Copiar</button>
-                  <button type="button" class="btn" id="uProdNew" title="Gerar outro código">Gerar novo</button>
-                </div>
-                <small class="muted" style="display:block;margin-top:6px;font-size:11px;">Informe este código no app Daggo Produção. Sem ele o app não abre. Salve o usuário depois de copiar.</small>
+            <div class="cad-section-head"><div><h3>Permissões</h3><p class="muted">Marque os módulos permitidos. "Acesso total (*)" libera tudo. Marque "Produção" para liberar o app Daggo Produção.</p></div></div>
+            <div class="cad-checks" style="gap:10px 18px;">${permChecks}<label class="check" style="min-width:190px;"><input type="checkbox" id="uProduction"${u.production ? ' checked' : ''}><span><strong>Produção</strong> <span class="muted" style="font-weight:400;">(app Daggo Produção)</span></span></label></div>
+            <div id="uProdCodeWrap" style="margin-top:14px;${u.production ? '' : 'display:none;'}">
+              <span class="muted" style="display:block;font-size:11px;margin-bottom:6px;">Ao marcar Produção, o código de acesso ao app Daggo Produção é gerado automaticamente. Informe este código no app (sem ele o app não abre) e salve o usuário depois de copiar.</span>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;max-width:620px;">
+                <input class="input" id="uProdCode" readonly value="${esc(u.accessCode||'')}" placeholder="Gerado ao marcar Produção" style="flex:1;min-width:160px;">
+                <button type="button" class="btn" id="uProdCopy"><span class="mi">content_copy</span>Copiar</button>
+                <button type="button" class="btn" id="uProdNew" title="Gerar outro código">Gerar novo</button>
               </div>
             </div>
-          </div>
-
-          <div class="card cad-card">
-            <div class="cad-section-head"><div><h3>Permissões</h3><p class="muted">Marque os módulos permitidos. "Acesso total (*)" libera tudo.</p></div></div>
-            <div class="cad-checks" style="gap:10px 18px;">${permChecks}</div>
             <small class="muted" style="display:block;margin-top:10px;">As permissões são salvas como lista (ex.: pdv, vendas). O controle efetivo depende do login no servidor.</small>
           </div>
 
