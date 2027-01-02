@@ -922,36 +922,15 @@ const authorizePdv = async (req) => {
   return { role: 'admin', seller: null };
 };
 
-// Produtos marcados como "Estoque de produção" ficam somente no ERP (não aparecem no PDV).
-const productionStockKeys = (erp) => {
-  const codes = new Set();
-  const names = new Set();
-  for (const p of (Array.isArray(erp?.products) ? erp.products : [])) {
-    if (!p || p.productionStock !== true) continue;
-    const code = String(p.code || '').trim().toLowerCase();
-    const name = String(p.name || '').trim().toLowerCase();
-    if (code) codes.add(code);
-    if (name) names.add(name);
-  }
-  return { codes, names };
-};
-const isProductionStockProduct = (product, keys) => {
-  if (!product || !keys) return false;
-  const code = String(product.code || '').trim().toLowerCase();
-  const name = String(product.name || '').trim().toLowerCase();
-  return Boolean((code && keys.codes.has(code)) || (name && keys.names.has(name)));
-};
-
 const sellerPdvErp = (erp, seller) => {
   const activeList = (list) => (Array.isArray(list) ? list : []).filter((x) => x && x.active !== false);
-  const prodKeys = productionStockKeys(erp);
   return {
     settings: { storeName: String(erp?.settings?.storeName || erp?.generalConfig?.companyName || 'Daggo Química') },
     groups: activeList(erp.groups),
     // Tabelas por margem dependem do custo do ERP; não expomos custo ao vendedor.
     priceTables: activeList(erp.priceTables).filter((t) => String(t.calcType || '') !== 'margem'),
     sellers: [seller],
-    products: activeList(erp.products).filter((p) => !isProductionStockProduct(p, prodKeys)).map((p) => ({ ...p, cost: 0 })),
+    products: activeList(erp.products).map((p) => ({ ...p, cost: 0 })),
     brands: activeList(erp.brands),
     productUnits: activeList(erp.productUnits)
   };
@@ -1022,11 +1001,10 @@ const assistantSnapshot = async (auth) => {
   }
   if (auth.role === 'seller') {
     const catalog = await getProducts(PDV_CATALOG);
-    const prodKeys = productionStockKeys(erp);
     return {
       ...base,
       minhasVendasHoje: { quantidade: mineSales.length, total: sum(mineSales) },
-      catalogo: { produtosAtivos: (Array.isArray(catalog) ? catalog : []).filter((p) => p.active !== false && !isProductionStockProduct(p, prodKeys)).length },
+      catalogo: { produtosAtivos: (Array.isArray(catalog) ? catalog : []).filter((p) => p.active !== false).length },
       grupos: (Array.isArray(erp.groups) ? erp.groups : []).filter((g) => g.active !== false).map((g) => g.name).slice(0, 12)
     };
   }
@@ -1052,7 +1030,6 @@ const assistantSnapshot = async (auth) => {
   }
   const customers = await getCustomers();
   const catalog = await getProducts(PDV_CATALOG);
-  const catalogProdKeys = productionStockKeys(erp);
   const recentSales = [...allSales].sort((a,b)=>String(b.criadoEm||'').localeCompare(String(a.criadoEm||''))).slice(0,5).map((s)=>({
     cliente: String(s.cliente?.nome || s.customer || 'Venda balcão'),
     total: Number(s.total) || 0,
@@ -1126,7 +1103,7 @@ const assistantSnapshot = async (auth) => {
     documentosFiscais: { total: docs.length, pendentes: docs.filter((d) => d.status === 'pendente').length },
     cadastros: {
       clientes: (Array.isArray(customers) ? customers : []).length,
-      produtosCatalogo: (Array.isArray(catalog) ? catalog : []).filter((p)=>p.active!==false && !isProductionStockProduct(p, catalogProdKeys)).length,
+      produtosCatalogo: (Array.isArray(catalog) ? catalog : []).filter((p)=>p.active!==false).length,
       produtosErp: products.length,
       produtosAtivos: activeProducts.length,
       fornecedores: suppliers.length,
@@ -3304,9 +3281,8 @@ const makeSaleId = () => {
 };
 
 const handleGetCatalog = async () => {
-  const [produtos, erp] = await Promise.all([getProducts(PDV_CATALOG), getErp()]);
-  const prodKeys = productionStockKeys(erp);
-  return { produtos: produtos.filter((p) => p.active !== false && !isProductionStockProduct(p, prodKeys)) };
+  const produtos = await getProducts(PDV_CATALOG);
+  return { produtos: produtos.filter((p) => p.active !== false) };
 };
 
 const handleGetProductsAdmin = async () => {
@@ -3999,7 +3975,6 @@ function getConfigKeysPayload(map) {
 // ---------- Vitrine publica (catalogo digital) ----------
 const storefrontPayload = async () => {
   const [produtos, erp] = await Promise.all([getProducts(PDV_CATALOG), getErp()]);
-  const prodKeys = productionStockKeys(erp);
   const cfg = erp?.catalogConfig || {};
   const enabled = cfg.enabled !== false;
   const deliveryRates = (Array.isArray(erp?.deliveryRates) ? erp.deliveryRates : [])
@@ -4027,7 +4002,7 @@ const storefrontPayload = async () => {
     },
     produtos: enabled
       ? produtos
-        .filter((p) => p.active !== false && !isProductionStockProduct(p, prodKeys))
+        .filter((p) => p.active !== false)
         .map((p) => ({ code: p.code, name: p.name, price: normalizeMoney(p.price), image: p.image || '' }))
       : [],
     deliveryRates
@@ -4060,10 +4035,10 @@ const handleCreateStorefrontOrder = async (body) => {
   if (!rawItems.length) throw new HttpError(400, 'Seu carrinho está vazio.');
   if (rawItems.length > 200) throw new HttpError(400, 'Carrinho com itens demais.');
 
-  const [produtos, prodKeys] = [await getProducts(PDV_CATALOG), productionStockKeys(erp)];
+  const produtos = await getProducts(PDV_CATALOG);
   const byCode = new Map(
     produtos
-      .filter((p) => p.active !== false && !isProductionStockProduct(p, prodKeys))
+      .filter((p) => p.active !== false)
       .map((p) => [String(p.code || '').trim().toLowerCase(), p])
   );
   let subtotal = 0;
@@ -5115,6 +5090,216 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+
+    // -----------------------------------------------------------------
+    // Produ??o (app simples / integra??es): lista produtos e lan?a produ??o
+    // -----------------------------------------------------------------
+    if (req.method === 'GET' && (path === '/api/producao/produtos' || path === '/api/produtos')) {
+      const [erp, catalog] = await Promise.all([getErp(), getProducts(PDV_CATALOG)]);
+      const erpProducts = Array.isArray(erp?.products) ? erp.products : [];
+      const byCode = new Map();
+      const byName = new Map();
+      for (const p of erpProducts) {
+        const code = String(p?.code || '').trim();
+        const name = String(p?.name || '').trim();
+        if (code) byCode.set(normalizeTextKey(code), p);
+        if (name) byName.set(normalizeTextKey(name), p);
+      }
+      const list = [];
+      const seen = new Set();
+      const push = (item) => {
+        const code = String(item.codigo || '').trim();
+        const nome = String(item.nome || '').trim();
+        const key = normalizeTextKey(code) || normalizeTextKey(nome);
+        if (!key || seen.has(key) || !nome) return;
+        seen.add(key);
+        list.push(item);
+      };
+      for (const c of (Array.isArray(catalog) ? catalog : [])) {
+        const code = String(c?.code || '').trim();
+        const ep = byCode.get(normalizeTextKey(code)) || byName.get(normalizeTextKey(c?.name || '')) || null;
+        push({
+          codigo: code,
+          codigoBarras: String(ep?.barcode || c?.barcode || '').trim(),
+          nome: String(c?.name || ep?.name || '').trim(),
+          unidade: String(ep?.unitId || ep?.unit || c?.unit || 'UN').trim() || 'UN',
+          estoque: Number(ep?.stock || 0),
+          preco: Number(c?.price || ep?.price || 0)
+        });
+      }
+      for (const p of erpProducts) {
+        push({
+          codigo: String(p?.code || '').trim(),
+          codigoBarras: String(p?.barcode || '').trim(),
+          nome: String(p?.name || '').trim(),
+          unidade: String(p?.unitId || p?.unit || 'UN').trim() || 'UN',
+          estoque: Number(p?.stock || 0),
+          preco: Number(p?.price || 0)
+        });
+      }
+      json(res, 200, { produtos: list });
+      return;
+    }
+
+    if (req.method === 'POST' && path === '/api/producao') {
+      verifyAdmin(req);
+      const body = await readJson(req, 2_000_000);
+      const lancamentos = Array.isArray(body?.lancamentos) ? body.lancamentos : null;
+      if (!lancamentos) throw new HttpError(400, 'Envie os lançamentos (lancamentos).');
+      if (lancamentos.length > 500) throw new HttpError(400, 'Muitos lançamentos.');
+      const erp = await getErp();
+      erp.products = Array.isArray(erp.products) ? erp.products : [];
+      erp.stockMoves = Array.isArray(erp.stockMoves) ? erp.stockMoves : [];
+      erp.productions = Array.isArray(erp.productions) ? erp.productions : [];
+      erp.productionInputs = Array.isArray(erp.productionInputs) ? erp.productionInputs : [];
+      erp.productionFormulas = Array.isArray(erp.productionFormulas) ? erp.productionFormulas : [];
+      const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+      const byCode = new Map();
+      const byName = new Map();
+      for (const p of erp.products) {
+        const code = String(p?.code || '').trim();
+        const name = String(p?.name || '').trim();
+        if (code) byCode.set(normalizeTextKey(code), p);
+        if (name) byName.set(normalizeTextKey(name), p);
+      }
+      const existingExternalIds = new Set(
+        erp.productions.map((p) => String(p?.externalId || '').trim()).filter(Boolean)
+      );
+      const today = new Date().toISOString().slice(0, 10);
+      const inputList = erp.productionInputs;
+      const formulas = erp.productionFormulas;
+      const findFormula = (prod, raw) => {
+        const fid = String(raw?.formulaId || raw?.formula || '').trim();
+        if (fid) {
+          const byId = formulas.find((f) => String(f?.id || '') === fid);
+          if (byId) return byId;
+        }
+        const codeKey = normalizeTextKey(String(prod?.code || '').trim());
+        const nameKey = normalizeTextKey(String(prod?.name || '').trim());
+        return formulas.find((f) => {
+          const fk = normalizeTextKey(String(f?.productKey || '').trim());
+          if (fk && ((codeKey && fk === codeKey) || (nameKey && fk === nameKey))) return true;
+          const fc = normalizeTextKey(String(f?.productCode || '').trim());
+          if (fc && codeKey && fc === codeKey) return true;
+          const fn = normalizeTextKey(String(f?.productName || '').trim());
+          if (fn && nameKey && fn === nameKey) return true;
+          return false;
+        }) || null;
+      };
+      const findInput = (ins) => {
+        const id = String(ins?.id || '').trim();
+        if (id) {
+          const rec = inputList.find((x) => String(x?.id || '') === id);
+          if (rec) return rec;
+        }
+        const nm = normalizeTextKey(String(ins?.name || '').trim());
+        if (!nm) return null;
+        return inputList.find((x) => normalizeTextKey(String(x?.name || '').trim()) === nm) || null;
+      };
+      const applied = [];
+      const planned = [];
+      const totals = new Map();
+      for (const raw of lancamentos) {
+        const extId = String(raw?.id || '').trim();
+        if (extId && existingExternalIds.has(extId)) {
+          applied.push({ id: extId, duplicado: true });
+          continue;
+        }
+        const codigo = String(raw?.codigo || raw?.code || '').trim();
+        const nome = String(raw?.produto || raw?.name || raw?.nome || '').trim();
+        const qtd = round2(raw?.quantidade ?? raw?.qty ?? raw?.qtd);
+        if ((!nome && !codigo) || !(qtd > 0)) continue;
+        let p = (codigo ? byCode.get(normalizeTextKey(codigo)) : null) || (nome ? byName.get(normalizeTextKey(nome)) : null);
+        if (!p) {
+          p = {
+            id: 'prd-' + Math.random().toString(36).slice(2, 10),
+            code: codigo,
+            name: nome || codigo || 'Produto',
+            type: 'simples', brandId: '', groupId: '', unitId: String(raw?.unidade || raw?.unit || 'UN').trim() || 'UN', gradeId: '',
+            cost: 0, price: 0, promoPrice: 0, wholesalePrice: 0, wholesaleMinQty: 0,
+            stock: 0, minStock: 0, image: '', active: true
+          };
+          erp.products.push(p);
+          if (codigo) byCode.set(normalizeTextKey(codigo), p);
+          if (nome) byName.set(normalizeTextKey(nome), p);
+        }
+        const formula = findFormula(p, raw);
+        const used = [];
+        const formulaIns = Array.isArray(formula?.insumos) ? formula.insumos : [];
+        if (formulaIns.length) {
+          const yieldQty = Number(formula.yieldQty) > 0 ? Number(formula.yieldQty) : 1;
+          const factor = qtd / yieldQty;
+          for (const ins of formulaIns) {
+            const rec = findInput(ins);
+            if (!rec) continue;
+            const want = round2(Number(ins?.qty || 0) * factor);
+            if (!(want > 0)) continue;
+            used.push({ rec, want });
+            totals.set(rec, round2((totals.get(rec) || 0) + want));
+          }
+        }
+        const recDate = String(raw?.data || '').slice(0, 10) || today;
+        const note = String(raw?.observacao || raw?.note || '').trim() || 'Lançamento pelo app de produção';
+        planned.push({ raw, extId, codigo, nome, qtd, p, recDate, note, used });
+      }
+      for (const [rec, want] of totals.entries()) {
+        const stock = Number(rec.stock || 0);
+        if (stock + 1e-9 < want) {
+          const unit = rec.unit || 'Un';
+          throw new HttpError(400, 'Estoque insuficiente de "' + (rec.name || rec.id) + '" (disponível ' + round2(stock) + ' ' + unit + '; necessário ' + want + ' ' + unit + ').');
+        }
+      }
+      for (const item of planned) {
+        const { raw, extId, qtd, p, recDate, note, used } = item;
+        p.stock = round2(Number(p.stock || 0) + qtd);
+        let inputsCost = 0;
+        const recInputs = [];
+        for (const { rec, want } of used) {
+          rec.stock = round2(Number(rec.stock || 0) - want);
+          const unitCost = Number(rec.cost || 0);
+          inputsCost += want * unitCost;
+          recInputs.push({ id: rec.id, code: rec.code || '', name: rec.name || '', unit: rec.unit || 'Un', qty: want, cost: unitCost });
+        }
+        const recCost = recInputs.length ? round2(inputsCost / qtd) : round2(Number(p.cost || 0));
+        const rec = {
+          id: 'prod-' + Math.random().toString(36).slice(2, 10),
+          date: recDate,
+          productCode: p.code || item.codigo,
+          productName: p.name || item.nome,
+          qty: qtd,
+          cost: recCost,
+          note,
+          inputs: recInputs,
+          source: String(raw?.leitura || raw?.source || '').trim(),
+          externalId: extId
+        };
+        erp.productions.push(rec);
+        erp.stockMoves.push({
+          id: 'mov-' + Math.random().toString(36).slice(2, 10),
+          date: recDate,
+          type: 'producao',
+          productCode: rec.productCode,
+          productName: rec.productName,
+          qty: qtd,
+          fromLocation: 'Produção',
+          toLocation: 'Estoque',
+          note,
+          user: String(raw?.operador || 'App Produção').trim() || 'App Produção'
+        });
+        if (extId) existingExternalIds.add(extId);
+        applied.push({
+          id: extId || rec.id,
+          codigo: rec.productCode,
+          produto: rec.productName,
+          quantidade: qtd,
+          estoque: p.stock,
+          insumos: recInputs.map((i) => ({ id: i.id, nome: i.name, quantidade: i.qty, unidade: i.unit }))
+        });
+      }
+      if (applied.some((x) => !x.duplicado)) await saveErp(erp);
+      json(res, 200, { ok: true, aplicados: applied.filter((x) => !x.duplicado).length, itens: applied });
+      return;
+    }
     if (req.method === 'GET' && path === '/api/erp') {
       verifyAdmin(req);
       json(res, 200, await getErp());

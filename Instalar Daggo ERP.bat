@@ -70,7 +70,7 @@ if not exist "%DESKTOP%\Daggo ERP.lnk" (
     $wsh = New-Object -ComObject WScript.Shell
     $sc = $wsh.CreateShortcut('%DESKTOP%\Daggo ERP.lnk')
     $sc.TargetPath = '%ProgramFiles%\Microsoft Edge\Application\msedge.exe'
-    $sc.Arguments = '--app=http://localhost:3000/erp.html'
+    $sc.Arguments = '--app=http://localhost:3109/erp.html'
     $sc.WorkingDirectory = '%DEST_DIR%'
     $sc.IconLocation = '%DEST_DIR%\icons\daggo-orange-512.png'
     $sc.Save()
@@ -88,7 +88,7 @@ if not exist "%START_MENU%" (
     $wsh = New-Object -ComObject WScript.Shell
     $sc = $wsh.CreateShortcut('%START_MENU%')
     $sc.TargetPath = '%ProgramFiles%\Microsoft Edge\Application\msedge.exe'
-    $sc.Arguments = '--app=http://localhost:3000/erp.html'
+    $sc.Arguments = '--app=http://localhost:3109/erp.html'
     $sc.WorkingDirectory = '%DEST_DIR%'
     $sc.IconLocation = '%DEST_DIR%\icons\daggo-orange-512.png'
     $sc.Save()
@@ -107,7 +107,7 @@ if not exist "%BAT_PATH%" (
     echo @echo off > "%BAT_PATH%"
     echo setlocal >> "%BAT_PATH%"
     echo cd /d "%%~dp0" >> "%BAT_PATH%"
-    echo set PORT=3000 >> "%BAT_PATH%"
+    echo set PORT=3109 >> "%BAT_PATH%"
     echo. >> "%BAT_PATH%"
     echo where "%NODE_DIR%\node.exe" >nul 2>nul >> "%BAT_PATH%"
     echo if errorlevel 1 ( >> "%BAT_PATH%"

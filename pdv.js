@@ -508,23 +508,11 @@
     const units = Array.isArray(erp?.productUnits) ? erp.productUnits : [];
     const byCode = new Map();
     const byName = new Map();
-    const hiddenCodes = new Set();
-    const hiddenNames = new Set();
     for (const ex of extras) {
       if (!ex) continue;
-      if (ex.productionStock === true) {
-        const c = norm(ex.code || ''); if (c) hiddenCodes.add(c);
-        const n = norm(ex.name || ''); if (n) hiddenNames.add(n);
-      }
       if (ex.code) byCode.set(norm(ex.code), ex);
       if (ex.name) byName.set(norm(ex.name), ex);
     }
-    const isProductionStock = (item) => {
-      if (!item) return false;
-      if (item.productionStock === true) return true;
-      const c = norm(item.code || ''); const n = norm(item.name || '');
-      return Boolean((c && hiddenCodes.has(c)) || (n && hiddenNames.has(n)));
-    };
     const used = new Set();
     const build = (base, ex, inCatalog) => {
       if (ex) used.add(ex);
@@ -548,14 +536,11 @@
     const out = [];
     for (const p of rawList) {
       if (!p || !p.name) continue;
-      if (isProductionStock(p)) continue;
       const ex = (p.code && byCode.get(norm(p.code))) || byName.get(norm(p.name)) || null;
-      if (isProductionStock(ex)) continue;
       out.push(build(p, ex, true));
     }
     for (const ex of extras) {
       if (!ex || !ex.name || used.has(ex)) continue;
-      if (isProductionStock(ex)) continue;
       out.push(build({ code: ex.code || '', name: ex.name, price: ex.price, active: ex.active !== false }, ex, false));
     }
     return out.filter((p) => p.active !== false && p.name);
@@ -4085,6 +4070,12 @@
     if (!statusEl || !btn) return;
     const setStatus = (text, color) => { statusEl.textContent = text; statusEl.style.color = color || '#bdbdbd'; };
     async function check() {
+      // Se rodando no app nativo Android com verificador próprio, usar ele
+      if (window.DaggoAndroidUpdater && window.DaggoAndroidUpdater.checkNow) {
+        window.DaggoAndroidUpdater.checkNow();
+        return;
+      }
+
       try {
         const res = await fetch('/api/app/version', { cache: 'no-store' });
         const data = await res.json().catch(() => ({}));

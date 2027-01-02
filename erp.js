@@ -1063,7 +1063,7 @@
     overdueRec.slice(0, 4).forEach((r) => alerts.push(`<div class="mini-item"><span class="mi">request_quote</span><div><strong>${esc(r.customer || 'Cliente')} — ${esc(money(r.amount))}</strong><small>Recebível vencido em ${esc(dateBR(r.dueDate))} • ${esc(r.description || 'sem descrição')}</small></div><span class="spacer"></span><a class="btn sm ghost" href="#/fin-receber">Abrir</a></div>`));
     boletosVenc.slice(0, 3).forEach((b) => alerts.push(`<div class="mini-item"><span class="mi">receipt</span><div><strong>Boleto vencido — ${esc(money(b.amount))}</strong><small>${esc(b.customer || 'Cliente')} • venceu em ${esc(dateBR(b.dueDate))}</small></div><span class="spacer"></span><a class="btn sm ghost" href="#/fin-boletos">Abrir</a></div>`));
 
-    const pdvProducts = merged.filter((p) => p.active !== false && !p.productionStock).length;
+    const pdvProducts = merged.filter((p) => p.active !== false).length;
     const tiles = [
       ['clientes', 'group', 'Clientes', `${customers.length} cadastro(s)`],
       ['produtos', 'inventory_2', 'Produtos', `${pdvProducts} no PDV`],
@@ -1383,7 +1383,7 @@
     return {
       code: '', name: '', price: 0, promoPrice: 0, cost: 0, wholesalePrice: 0, wholesaleMinQty: 0, stock: 0, minStock: 0,
       type: 'simples', unitId: '', groupId: '', brandId: '', active: true,
-      enviarCatalogo: true, productionStock: false, preaoAberto: false, controlarEstoque: true,
+      enviarCatalogo: true, preaoAberto: false, controlarEstoque: true,
       markup: 0, margem: 0, preaoMinimo: 0, markupMinimo: 0, margemMinima: 0,
       barcode: '', referencia: '', localizacao: '',
       promoAtiva: false, promoInicio: '', promoFim: '', promoDias: [],
@@ -1478,10 +1478,6 @@
               <label class="field cad-col-3"><span>Estoque atual</span><input class="input" id="pStock" type="number" step="0.01" value="${esc(num(p.stock))}" placeholder="0 (Un)"></label>
               <label class="field cad-col-3"><span>Estoque mínimo</span><input class="input" id="pMinStock" type="number" step="0.01" min="0" value="${esc(num(p.minStock))}" placeholder="0 (Un)"></label>
               <label class="field cad-col-3"><span>Localização</span><input class="input" id="pLocal" value="${esc(p.localizacao||'')}" placeholder="" autocomplete="off"></label>
-              <div class="field cad-col-3"><span>Estoque de produção:</span>
-                <label class="switch" style="margin-top:8px;"><input type="checkbox" id="pProdStock"${p.productionStock ? ' checked' : ''}><span class="switch-ui"></span><span class="switch-label" id="pProdStockLab">${p.productionStock ? 'Somente ERP' : 'Também no PDV'}</span></label>
-              </div>
-              <div class="field cad-col-9"><small class="muted" style="display:block;margin-top:28px;font-size:11px;">Produtos do estoque de produção ficam ocultos no PDV e aparecem somente no ERP.</small></div>
             </div>
           </div>
 
@@ -1637,7 +1633,6 @@
     bindSwitch('pCatalogo','pCatalogoLab','Ativo','Não');
     bindSwitch('pPreaoAberto','pPreaoAbertoLab','Sim','Não');
     bindSwitch('pCtrlEst','pCtrlEstLab','Sim','Não');
-    bindSwitch('pProdStock','pProdStockLab','Somente ERP','Também no PDV');
     bindSwitch('pPromoAtiva','pPromoAtivaLab','Sim','Não');
 
     const goBack = () => { location.hash = '#/produtos'; };
@@ -1671,7 +1666,6 @@
           groupId: q('pGroup').value || '', brandId: q('pBrand').value || '', unitId: q('pUnit').value || '',
           type: 'simples',
           enviarCatalogo: !!q('pCatalogo').checked,
-          productionStock: !!q('pProdStock').checked,
           preaoAberto: !!q('pPreaoAberto').checked,
           controlarEstoque: !!q('pCtrlEst').checked,
           markup: num(q('pMarkup').value), margem: num(q('pMargem').value),
@@ -1706,14 +1700,6 @@
 
     const modalHtml = `
       <div class="pp-breadcrumb">Controle de Produção <span class="pp-sep">›</span> <strong>Nova produção</strong></div>
-      <div class="card cad-card pp-card">
-        <div class="card-body">
-          <div class="cad-grid">
-            <label class="field cad-col-2"><span>Código</span><input class="input" id="ppCode" type="number" min="0" step="1" autocomplete="off"></label>
-            <label class="field cad-col-10"><span>Produção</span><input class="input" id="ppName" type="text" maxlength="100" autocomplete="off"></label>
-          </div>
-        </div>
-      </div>
       <div class="card cad-card pp-card">
         <div class="card-body">
           <div class="pp-panel-head">
@@ -1769,7 +1755,6 @@
       body: modalHtml,
       size: 'xl',
       onMount(m) {
-        const codeEl = m.querySelector('#ppCode');
         const nameEl = m.querySelector('#ppName');
         const searchEl = m.querySelector('#ppProdSearch');
         const suggestEl = m.querySelector('#ppProdSuggest');
@@ -1950,9 +1935,8 @@
 
         m.querySelector('#ppSaveProd').addEventListener('click', async () => {
           if (!items.length) { toast('Adicione pelo menos um produto para produção.', 'warn'); return; }
-          const code = String(codeEl.value || '').trim();
-          const name = String(nameEl.value || '').trim();
-          if (!name) { toast('Informe a descrição da produção.', 'warn'); nameEl.focus(); return; }
+          const code = (typeof codeEl !== 'undefined' && codeEl) ? String(codeEl.value || '').trim() : '';
+          const name = (nameEl && String(nameEl.value || '').trim()) || ('Produção ' + todaySP());
 
           const inputList = arr('productionInputs');
           const planned = items.map((it) => {
@@ -1990,7 +1974,6 @@
           for (const { it, prod, used } of planned) {
             const key = productKey(prod);
             applyStockDelta(key, it.yieldTotal);
-            erpProductFor(prod.code || '', prod.name || '').productionStock = true;
             for (const { rec, want } of used) {
               rec.stock = round2(num(rec.stock) - want);
               usedSummary.push(`${rec.name} ${fmtNum(want)}${rec.unit || 'Un'}`);
@@ -2026,8 +2009,8 @@
 
   function openProductForm(prod) {
     const isNew = !prod;
-    const values = isNew ? { code: '', name: '', price: '', promoPrice: 0, cost: 0, wholesalePrice: 0, wholesaleMinQty: 0, stock: 0, minStock: 0, type: 'simples', unitId: '', groupId: '', brandId: '', active: true, productionStock: false }
-      : { code: prod.code || '', name: prod.name, price: prod.price, promoPrice: prod.promoPrice || 0, cost: prod.cost || 0, wholesalePrice: prod.wholesalePrice || 0, wholesaleMinQty: prod.wholesaleMinQty || 0, stock: prod.stock || 0, minStock: prod.minStock || 0, type: prod.type || 'simples', unitId: prod.unitId || '', groupId: prod.groupId || '', brandId: prod.brandId || '', active: prod.active !== false, productionStock: prod.productionStock === true };
+    const values = isNew ? { code: '', name: '', price: '', promoPrice: 0, cost: 0, wholesalePrice: 0, wholesaleMinQty: 0, stock: 0, minStock: 0, type: 'simples', unitId: '', groupId: '', brandId: '', active: true }
+      : { code: prod.code || '', name: prod.name, price: prod.price, promoPrice: prod.promoPrice || 0, cost: prod.cost || 0, wholesalePrice: prod.wholesalePrice || 0, wholesaleMinQty: prod.wholesaleMinQty || 0, stock: prod.stock || 0, minStock: prod.minStock || 0, type: prod.type || 'simples', unitId: prod.unitId || '', groupId: prod.groupId || '', brandId: prod.brandId || '', active: prod.active !== false };
     const fields = [
       { k: 'code', l: 'Código', ph: 'Ex.: DG-001 (vazio = gerar)' },
       { k: 'name', l: 'Nome do produto', req: true },
@@ -2042,8 +2025,7 @@
       { k: 'unitId', l: 'Unidade', t: 'select', opts: () => arr('productUnits').filter((u) => u.active !== false).map((u) => ({ value: u.id, label: `${u.name}${u.abbr ? ` (${u.abbr})` : ''}` })) },
       { k: 'groupId', l: 'Grupo', t: 'select', opts: () => arr('groups').filter((g) => g.active !== false).map((g) => ({ value: g.id, label: g.name })) },
       { k: 'brandId', l: 'Marca', t: 'select', opts: () => arr('brands').filter((b) => b.active !== false).map((b) => ({ value: b.id, label: b.name })) },
-      { k: 'active', l: 'Ativo no PDV', t: 'check', def: true },
-      { k: 'productionStock', l: 'Estoque de produção (somente ERP, oculto no PDV)', t: 'check', def: false }
+      { k: 'active', l: 'Ativo no PDV', t: 'check', def: true }
     ];
     openForm({
       title: isNew ? 'Novo produto' : 'Editar produto', subtitle: 'Nome e preço valem para o PDV; os demais campos ficam no cadastro do ERP.',
@@ -2067,8 +2049,7 @@
         Object.assign(ex, {
           code, name, price: catRec.price, cost: round2(out.cost), promoPrice: round2(out.promoPrice), wholesalePrice: round2(out.wholesalePrice),
           wholesaleMinQty: round2(out.wholesaleMinQty), stock: round2(out.stock), minStock: round2(out.minStock), type: out.type || 'simples',
-          unitId: out.unitId || '', groupId: out.groupId || '', brandId: out.brandId || '', active: catRec.active,
-          productionStock: !!out.productionStock
+          unitId: out.unitId || '', groupId: out.groupId || '', brandId: out.brandId || '', active: catRec.active
         });
         await saveErp();
         toast(isNew ? 'Produto cadastrado.' : 'Produto atualizado.');
@@ -2081,7 +2062,7 @@
     const uiKey = 'produtosScreen';
     const ui = state.ui[uiKey] || (state.ui[uiKey] = { q: '' });
     const actionsEl = ctx.setActions(`<button class="btn primary" type="button" data-new><span class="mi">add</span>Novo produto</button>`);
-    ctx.root.innerHTML = `${hintHtml('info', 'Vitrine do PDV e cadastro do ERP juntos: <strong>nome e preço</strong> valem no PDV; custo, estoque, marca, grupo, tipo e preço atacado ficam no cadastro do ERP. Marque um produto como <strong>Estoque de produção</strong> para ocultá-lo do PDV — ele continuará aparecendo somente no ERP.')}
+    ctx.root.innerHTML = `${hintHtml('info', 'Vitrine do PDV e cadastro do ERP juntos: <strong>nome e preço</strong> valem no PDV; custo, estoque, marca, grupo, tipo e preço atacado ficam no cadastro do ERP. Todos os produtos ativos aparecem no PDV; apenas os insumos do estoque de produção ficam fora dele.')}
       <div id="prodSummary"></div>
       <div class="card"><div class="card-body">
         <div class="toolbar"><div class="input-search"><span class="mi">search</span><input class="input" id="prodSearch" placeholder="Buscar por código ou nome..." value="${esc(ui.q)}" autocomplete="off"></div><span class="toolbar-count" id="prodCount"></span></div>
@@ -2097,8 +2078,8 @@
         const status = p.active !== false ? '<span class="badge green">Ativo</span>' : '<span class="badge">Inativo</span>';
         const key = productKey(p);
         return `<tr>
-          <td class="nowrap"><strong>${esc(p.code || '—')}</strong>${p.inCatalog ? '' : '<span class="sub">sem cadastro no PDV</span>'}${p.productionStock ? '<span class="sub">oculto no PDV · somente ERP</span>' : ''}</td>
-          <td><div style="display:flex;align-items:center;gap:10px;"><div style="width:42px;height:42px;border-radius:10px;background:#fff;border:1px solid #eee;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:0 0 42px;">${p.image ? `<img src="${esc(p.image)}" alt="${esc(p.name)}" style="width:100%;height:100%;object-fit:contain;display:block;">` : `<span class="mi" style="font-size:20px;color:#bbb;">inventory_2</span>`}</div><div>${esc(p.name)}${p.type && p.type !== 'simples' ? ` <span class="badge blue">${esc(p.type)}</span>` : ''}${p.productionStock ? ' <span class="badge blue">Estoque de produção</span>' : ''}</div></div></td>
+          <td class="nowrap"><strong>${esc(p.code || '—')}</strong>${p.inCatalog ? '' : '<span class="sub">sem cadastro no PDV</span>'}</td>
+          <td><div style="display:flex;align-items:center;gap:10px;"><div style="width:42px;height:42px;border-radius:10px;background:#fff;border:1px solid #eee;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:0 0 42px;">${p.image ? `<img src="${esc(p.image)}" alt="${esc(p.name)}" style="width:100%;height:100%;object-fit:contain;display:block;">` : `<span class="mi" style="font-size:20px;color:#bbb;">inventory_2</span>`}</div><div>${esc(p.name)}${p.type && p.type !== 'simples' ? ` <span class="badge blue">${esc(p.type)}</span>` : ''}</div></div></td>
           <td class="num strong">${esc(money(p.price))}</td>
           <td class="num">${num(p.promoPrice) > 0 ? esc(money(p.promoPrice)) : '—'}</td>
           <td class="num">${num(p.cost) > 0 ? esc(money(p.cost)) : '—'}</td>
@@ -2111,12 +2092,11 @@
       if (!filtered.length) body.innerHTML = `<tr><td colspan="9"><div class="empty"><span class="mi">inventory_2</span><strong>Nenhum produto encontrado.</strong><p>${list.length ? 'Tente outro termo de busca.' : 'Cadastre o primeiro produto no botão acima.'}</p></div></td></tr>`;
       ctx.root.querySelector('#prodCount').textContent = `${filtered.length} de ${list.length} produto(s)`;
       const active = list.filter((p) => p.active !== false);
-      const inPdv = active.filter((p) => !p.productionStock).length;
-      const onlyErp = active.filter((p) => p.productionStock).length;
+      const inPdv = active.length;
       const lowCount = active.filter((p) => num(p.stock) <= 0 || (num(p.minStock) > 0 && num(p.stock) <= num(p.minStock))).length;
       const stockValue = sumBy(list, (p) => num(p.stock) * (num(p.cost) || num(p.price)));
       ctx.root.querySelector('#prodSummary').innerHTML = kpiGrid([
-        { label: 'Produtos', value: String(list.length), sub: `${inPdv} ativo(s) no PDV${onlyErp ? ` • ${onlyErp} só no ERP` : ''}`, icon: 'inventory_2' },
+        { label: 'Produtos', value: String(list.length), sub: `${inPdv} ativo(s) no PDV`, icon: 'inventory_2' },
         { label: 'Valor em estoque', value: money(stockValue), sub: 'estoque × custo (ou preço)', icon: 'savings', tone: 'green' },
         { label: 'Alertas de estoque', value: String(lowCount), sub: 'zerados ou abaixo do mínimo', icon: 'warning', tone: lowCount ? 'red' : '' },
         { label: 'Preço médio', value: money(active.length ? sumBy(active, (p) => p.price) / active.length : 0), sub: 'dos produtos ativos', icon: 'sell', tone: 'blue' }
@@ -4637,7 +4617,7 @@
     { k: 'email', l: 'E-mail' },
     { k: 'cpfCnpj', l: 'CPF/CNPJ' },
     { k: 'walletId', l: 'Wallet ID' },
-    { k: 'status', l: 'Situaao', t: 'select', opts: ['pendente', 'vinculada', 'erro'] }
+    { k: 'status', l: 'Situação', t: 'select', opts: ['pendente', 'vinculada', 'erro'] }
   ];
   async function renderAsaasContas(ctx, opts = {}) {
     await ensureErp();
@@ -4807,7 +4787,7 @@
       const count = ctx.root.querySelector('#asCount');
       if (count) count.textContent = `${filtered.length} de ${items.length} conta(s)`;
       const table = ctx.root.querySelector('#asTable');
-      if (table) table.innerHTML = tableHtml([{ l: 'Conta' }, { l: 'E-mail' }, { l: 'CPF/CNPJ' }, { l: 'Wallet ID' }, { l: 'Situaao' }], filtered.map((a) => `<tr><td><strong>${esc(a.name || '?')}</strong></td><td>${esc(a.email || '?')}</td><td class="nowrap">${esc(a.cpfCnpj || '?')}</td><td>${esc(a.walletId || '?')}</td><td>${badge(a.status || 'pendente')}</td><td class="actions"><button class="icon-btn" type="button" data-edit="${esc(a.id)}" title="Editar"><span class="mi">edit</span></button><button class="icon-btn danger" type="button" data-del="${esc(a.id)}" title="Excluir"><span class="mi">delete</span></button></td></tr>`).join(''), 'Nenhuma conta cadastrada.');
+      if (table) table.innerHTML = tableHtml([{ l: 'Conta' }, { l: 'E-mail' }, { l: 'CPF/CNPJ' }, { l: 'Wallet ID' }, { l: 'Situação' }], filtered.map((a) => `<tr><td><strong>${esc(a.name || '?')}</strong></td><td>${esc(a.email || '?')}</td><td class="nowrap">${esc(a.cpfCnpj || '?')}</td><td>${esc(a.walletId || '?')}</td><td>${badge(a.status || 'pendente')}</td><td class="actions"><button class="icon-btn" type="button" data-edit="${esc(a.id)}" title="Editar"><span class="mi">edit</span></button><button class="icon-btn danger" type="button" data-del="${esc(a.id)}" title="Excluir"><span class="mi">delete</span></button></td></tr>`).join(''), 'Nenhuma conta cadastrada.');
     }
 
     paint();
@@ -5176,9 +5156,24 @@
     {
       id: 'estoque', label: 'Posição de estoque', load: () => getProducts(), hasDate: false,
       items: () => mergedProducts(), dateOf: () => '',
-      columns: [{ l: 'Código' }, { l: 'Produto' }, { l: 'Estoque', cls: 'num' }, { l: 'Mínimo', cls: 'num' }, { l: 'Custo unit.', cls: 'num' }, { l: 'Valor', cls: 'num' }, { l: 'Situaao' }],
+      columns: [{ l: 'Código' }, { l: 'Produto' }, { l: 'Estoque', cls: 'num' }, { l: 'Mínimo', cls: 'num' }, { l: 'Custo unit.', cls: 'num' }, { l: 'Valor', cls: 'num' }, { l: 'Situação' }],
       rowOf: (p) => { const low = num(p.stock) <= 0 || (num(p.minStock) > 0 && num(p.stock) <= num(p.minStock)); return [p.code || '—', p.name, fmtNum(p.stock), fmtNum(p.minStock), money(p.cost), money(num(p.stock) * (num(p.cost) || num(p.price))), num(p.stock) <= 0 ? 'Zerado' : low ? 'Abaixo do mínimo' : 'OK']; },
       summary: (list) => { const low = list.filter((p) => num(p.stock) <= 0 || (num(p.minStock) > 0 && num(p.stock) <= num(p.minStock))).length; return [{ label: 'Itens', value: String(list.length), icon: 'inventory_2' }, { label: 'Alertas', value: String(low), icon: 'warning', tone: low ? 'red' : 'green' }, { label: 'Valor em estoque', value: money(sumBy(list, (p) => num(p.stock) * (num(p.cost) || num(p.price)))), icon: 'savings', tone: 'blue' }]; }
+    },
+    {
+      id: 'producao', label: 'Produção (produtos fabricados)', items: () => arr('productions'), hasDate: true, dateOf: (p) => p.date || '',
+      columns: [{ l: 'Data' }, { l: 'Código' }, { l: 'Produto' }, { l: 'Quantidade', cls: 'num' }, { l: 'Custo unit.', cls: 'num' }, { l: 'Custo total', cls: 'num' }, { l: 'Insumos usados' }, { l: 'Observação' }],
+      rowOf: (p) => {
+        const inputs = Array.isArray(p.inputs) ? p.inputs.map((i) => `${i.name || ''}${num(i.qty) ? ' ' + fmtNum(i.qty) + (i.unit ? ' ' + i.unit : '') : ''}`.trim()).filter(Boolean).join(', ') : '';
+        return [dateBR(p.date), p.productCode || '—', p.productName || '—', fmtNum(p.qty) + (p.unit ? ' ' + p.unit : ''), money(p.cost), money(num(p.qty) * num(p.cost)), inputs || '—', p.note || '—'];
+      },
+      summary: (list) => { const qty = sumBy(list, (p) => num(p.qty)); const cost = sumBy(list, (p) => num(p.qty) * num(p.cost)); return [{ label: 'Ordens de produção', value: String(list.length), icon: 'science' }, { label: 'Total produzido', value: fmtNum(qty), icon: 'inventory', tone: 'green' }, { label: 'Custo total', value: money(cost), icon: 'payments', tone: 'blue' }, { label: 'Custo médio', value: money(qty ? cost / qty : 0), icon: 'trending_up', tone: 'amber' }]; }
+    },
+    {
+      id: 'insumos', label: 'Estoque de insumos (produção)', items: () => arr('productionInputs'), hasDate: false,
+      columns: [{ l: 'Código' }, { l: 'Insumo' }, { l: 'Unidade' }, { l: 'Estoque', cls: 'num' }, { l: 'Mínimo', cls: 'num' }, { l: 'Custo unit.', cls: 'num' }, { l: 'Valor em estoque', cls: 'num' }, { l: 'Situação' }],
+      rowOf: (i) => { const stock = num(i.stock); const min = num(i.minStock); return [i.code || '—', i.name || '—', i.unit || '—', fmtNum(stock), fmtNum(min), money(i.cost), money(stock * num(i.cost)), stock <= 0 ? 'Zerado' : (min > 0 && stock <= min ? 'Abaixo do mínimo' : 'OK')]; },
+      summary: (list) => { const low = list.filter((i) => num(i.stock) <= 0 || (num(i.minStock) > 0 && num(i.stock) <= num(i.minStock))).length; return [{ label: 'Insumos', value: String(list.length), icon: 'inventory_2' }, { label: 'Alertas', value: String(low), icon: 'warning', tone: low ? 'red' : 'green' }, { label: 'Valor em estoque', value: money(sumBy(list, (i) => num(i.stock) * num(i.cost))), icon: 'savings', tone: 'blue' }]; }
     },
     {
       id: 'receber', label: 'Contas a receber', items: () => arr('receivables'), hasDate: true, dateOf: (r) => r.dueDate || '',
@@ -7400,7 +7395,7 @@
     const initialFormula = state.formulaPrefill || '';
     state.formulaPrefill = '';
     openForm({
-      title: 'Lançar fórmula', subtitle: 'A quantidade informada será somada ao estoque da fórmula selecionada. A fórmula entra no Estoque de produção e deixa de aparecer no PDV (fica somente no ERP).',
+      title: 'Lançar fórmula', subtitle: 'A quantidade informada será somada ao estoque do produto selecionado. Os insumos usados são descontados do estoque de insumos.',
       fields: [
         { k: 'date', l: 'Data', t: 'date', req: true },
         { k: 'product', l: 'Produto produzido', t: 'select', opts: () => productOptions(), req: true },
@@ -7495,7 +7490,6 @@
           }
         }
         applyStockDelta(productKey(p), qty);
-        erpProductFor(p.code || '', p.name || '').productionStock = true;
         const updatedProduct = findMergedProduct(productKey(p));
         const newStock = updatedProduct ? updatedProduct.stock : round2(num(p.stock) + qty);
         for (const { rec, want } of used) rec.stock = round2(num(rec.stock) - want);
@@ -7506,7 +7500,7 @@
           inputs: used.map(({ rec, want }) => ({ id: rec.id, code: rec.code || '', name: rec.name, unit: rec.unit || 'Un', qty: want, cost: num(rec.cost) }))
         });
         await saveErp();
-        toast(`Produção registrada. Estoque de ${p.name}: ${fmtNum(newStock)}. Produto oculto no PDV (somente ERP).${usedSummary}`);
+        toast(`Produção registrada. Estoque de ${p.name}: ${fmtNum(newStock)}.${usedSummary}`);
         await renderRoute();
       }
     });
@@ -8113,13 +8107,13 @@
 
   const OS_CRUD = {
     collection: 'serviceOrders', idPrefix: 'os', addLabel: 'Nova ordem de serviço',
-    intro: 'Ordens de serviço com cliente, descrição do serviço, técnico responsável, valor e situação. O status é escolhido entre as situações cadastradas em <strong>Situaao de OS</strong>.',
+    intro: 'Ordens de serviço com cliente, descrição do serviço, técnico responsável, valor e situação. O status é escolhido entre as situações cadastradas em <strong>Situação de OS</strong>.',
     introIcon: 'build_circle',
     fields: [
       { k: 'date', l: 'Data de abertura', t: 'date', req: true },
       { k: 'customer', l: 'Cliente', req: true },
       { k: 'description', l: 'Descrição do serviço', t: 'textarea', full: true, req: true },
-      { k: 'status', l: 'Situaao', t: 'select', opts: () => osStatusOptions(), req: true },
+      { k: 'status', l: 'Situação', t: 'select', opts: () => osStatusOptions(), req: true },
       { k: 'technician', l: 'Técnico responsável' },
       { k: 'total', l: 'Valor do serviço', t: 'money' }
     ],
@@ -8128,12 +8122,12 @@
     columns: [
       { k: 'date', l: 'Data', t: 'date' },
       { k: 'customer', l: 'Cliente', strong: true },
-      { k: 'description', l: 'Serviao' },
+      { k: 'description', l: 'Serviço' },
       { k: 'technician', l: 'Técnico' },
       { k: 'total', l: 'Valor', t: 'money', cls: 'num' },
-      { k: 'status', l: 'Situaao', t: 'badge' }
+      { k: 'status', l: 'Situação', t: 'badge' }
     ],
-    filters: [{ k: 'status', l: 'Situaao', opts: () => osStatusOptions() }],
+    filters: [{ k: 'status', l: 'Situação', opts: () => osStatusOptions() }],
     searchKeys: ['customer', 'description', 'technician', 'status'],
     summary: (items) => {
       const abertas = items.filter((o) => !/conclu|cancel/i.test(norm(o.status || '')));
@@ -8156,7 +8150,7 @@
     ],
     defaults: () => ({ color: 'amber', active: true }),
     columns: [
-      { k: 'name', l: 'Situaao', strong: true },
+      { k: 'name', l: 'Situação', strong: true },
       { k: 'color', l: 'Cor', get: (x) => colorBadge(x.color) },
       { k: 'active', l: 'Ativa', t: 'bool' }
     ],
@@ -8633,7 +8627,7 @@
         { k: 'supplier', l: 'Emitente / transportador', req: true },
         { k: 'doc', l: 'Chave / documento', ph: 'Chave de acesso ou nº do MDF-e' },
         { k: 'total', l: 'Valor', t: 'money' },
-        { k: 'status', l: 'Situaao', t: 'select', opts: [{ value: 'pendente', label: 'Pendente de manifestação' }, { value: 'ciencia', label: 'Ciência da operação' }, { value: 'confirmado', label: 'Confirmado' }, { value: 'desconhecido', label: 'Desconhecido' }, { value: 'nao_manifestado', label: 'Não manifestado' }] },
+        { k: 'status', l: 'Situação', t: 'select', opts: [{ value: 'pendente', label: 'Pendente de manifestação' }, { value: 'ciencia', label: 'Ciência da operação' }, { value: 'confirmado', label: 'Confirmado' }, { value: 'desconhecido', label: 'Desconhecido' }, { value: 'nao_manifestado', label: 'Não manifestado' }] },
         { k: 'note', l: 'Observação', t: 'textarea', full: true }
       ],
       defaults: () => ({ date: todaySP(), status: 'pendente', total: 0 }),
@@ -8642,7 +8636,7 @@
         { k: 'supplier', l: 'Emitente', strong: true },
         { k: 'doc', l: 'Documento' },
         { k: 'total', l: 'Valor', t: 'money', cls: 'num' },
-        { k: 'status', l: 'Situaao', t: 'badge' },
+        { k: 'status', l: 'Situação', t: 'badge' },
         { k: 'note', l: 'Observação' }
       ],
       exportCsv: true, emptyText: 'Nenhum manifesto registrado.', searchPlaceholder: 'Buscar por emitente, documento, observação...'
@@ -8672,7 +8666,7 @@
         { k: 'numberTo', l: 'Número final', t: 'number', req: true },
         { k: 'date', l: 'Data', t: 'date', req: true },
         { k: 'reason', l: 'Justificativa', t: 'textarea', full: true, req: true },
-        { k: 'status', l: 'Situaao', t: 'select', opts: ['pendente', 'homologada', 'rejeitada'] },
+        { k: 'status', l: 'Situação', t: 'select', opts: ['pendente', 'homologada', 'rejeitada'] },
         { k: 'protocol', l: 'Protocolo SEFAZ', ph: 'Preencha após o retorno oficial' }
       ],
       defaults: () => ({ kind: 'NFC-e', series: '1', date: todaySP(), status: 'pendente', numberFrom: 1, numberTo: 1 }),
@@ -8688,7 +8682,7 @@
         { k: 'series', l: 'Série' },
         { l: 'Numeração', get: (i) => `${esc(fmtNum(i.numberFrom))} a ${esc(fmtNum(i.numberTo))}` },
         { k: 'date', l: 'Data', t: 'date' },
-        { k: 'status', l: 'Situaao', t: 'badge' },
+        { k: 'status', l: 'Situação', t: 'badge' },
         { k: 'protocol', l: 'Protocolo' },
         { k: 'reason', l: 'Justificativa' }
       ],
@@ -8723,7 +8717,7 @@
         { k: 'date', l: 'Data', t: 'date', req: true },
         { k: 'customer', l: 'Cliente', req: true },
         { k: 'seller', l: 'Vendedor', t: 'select', opts: () => arr('sellers').map((s) => s.name) },
-        { k: 'status', l: 'Situaao', t: 'select', opts: ['orcamento', 'aberta', 'faturada', 'cancelada'], req: true },
+        { k: 'status', l: 'Situação', t: 'select', opts: ['orcamento', 'aberta', 'faturada', 'cancelada'], req: true },
         { k: 'total', l: 'Valor total', t: 'money', req: true },
         { k: 'note', l: 'Observação / itens', t: 'textarea', full: true }
       ],
@@ -8738,7 +8732,7 @@
         { k: 'status', l: 'Situação', t: 'badge' },
         { k: 'note', l: 'Observação' }
       ],
-      filters: [{ k: 'status', l: 'Situaao', opts: ['orcamento', 'aberta', 'faturada', 'cancelada'] }],
+      filters: [{ k: 'status', l: 'Situação', opts: ['orcamento', 'aberta', 'faturada', 'cancelada'] }],
       rowExtra: [{
         icon: 'point_of_sale', title: 'Faturar pr-venda (gera conta a receber, NF-e e pedido)',
         show: (p) => !/faturad|cancel/i.test(p.status || ''),
@@ -8839,7 +8833,7 @@
         { k: 'status', l: 'Situação', t: 'badge' },
         { k: 'note', l: 'Observação' }
       ],
-      filters: [{ k: 'status', l: 'Situaao', opts: ['orcamento', 'aberta', 'faturada', 'cancelada'] }],
+      filters: [{ k: 'status', l: 'Situação', opts: ['orcamento', 'aberta', 'faturada', 'cancelada'] }],
       summary: (items) => [
         { label: 'Pré-vendas', value: String(items.length), sub: 'registros no total', icon: 'request_quote', tone: 'dark' },
         { label: 'Em aberto', value: money(sumBy(items.filter((p) => !/faturad|cancel/i.test(p.status || '')), (p) => p.total)), sub: `${items.filter((p) => !/faturad|cancel/i.test(p.status || '')).length} orçamento(s)/pedido(s)`, icon: 'pending_actions', tone: 'amber' },
@@ -8947,7 +8941,7 @@
         { k: 'bank', l: 'Banco', ph: 'Ex.: Banco do Brasil' },
         { k: 'agreement', l: 'Convênio / carteira' },
         { k: 'seq', l: 'Sequencial', t: 'number' },
-        { k: 'status', l: 'Situaao', t: 'select', opts: [{ value: 'gerada', label: 'Gerada' }, { value: 'enviada', label: 'Enviada ao banco' }, { value: 'retorno_processado', label: 'Retorno processado' }] },
+        { k: 'status', l: 'Situação', t: 'select', opts: [{ value: 'gerada', label: 'Gerada' }, { value: 'enviada', label: 'Enviada ao banco' }, { value: 'retorno_processado', label: 'Retorno processado' }] },
         { k: 'note', l: 'Observação', t: 'textarea', full: true }
       ],
       defaults: () => ({ date: todaySP(), seq: 1, status: 'gerada' }),
@@ -8958,7 +8952,7 @@
         { k: 'seq', l: 'Seq.', t: 'num', cls: 'num' },
         { l: 'Boletos', cls: 'num', get: (r) => esc(fmtNum(r.count || 0)) },
         { l: 'Valor', cls: 'num', get: (r) => `<strong>${esc(money(r.total || 0))}</strong>` },
-        { k: 'status', l: 'Situaao', t: 'badge' },
+        { k: 'status', l: 'Situação', t: 'badge' },
         { k: 'note', l: 'Observação' }
       ],
       exportCsv: true, emptyText: 'Nenhuma remessa registrada.', searchPlaceholder: 'Buscar por banco, convênio...'
@@ -8972,7 +8966,7 @@
         { k: 'customer', l: 'Sacado / cliente' },
         { k: 'description', l: 'Descrição / nosso número' },
         { k: 'amount', l: 'Valor', t: 'money' },
-        { k: 'status', l: 'Situaao', t: 'select', opts: [{ value: 'pendente', label: 'Pendente' }, { value: 'conciliado', label: 'Conciliado' }, { value: 'divergente', label: 'Divergente' }] },
+        { k: 'status', l: 'Situação', t: 'select', opts: [{ value: 'pendente', label: 'Pendente' }, { value: 'conciliado', label: 'Conciliado' }, { value: 'divergente', label: 'Divergente' }] },
         { k: 'note', l: 'Observação', t: 'textarea', full: true }
       ],
       defaults: () => ({ date: todaySP(), status: 'pendente', amount: 0 }),
@@ -8981,7 +8975,7 @@
         { k: 'customer', l: 'Cliente', strong: true },
         { k: 'description', l: 'Descrição' },
         { k: 'amount', l: 'Valor', t: 'money', cls: 'num' },
-        { k: 'status', l: 'Situaao', t: 'badge' },
+        { k: 'status', l: 'Situação', t: 'badge' },
         { k: 'note', l: 'Observação' }
       ],
       exportCsv: true, emptyText: 'Nenhuma conciliação de boleto registrada.'
@@ -9074,7 +9068,7 @@
         { k: 'phone', l: 'Telefone' },
         { k: 'items', l: 'Itens do pedido', t: 'textarea', full: true },
         { k: 'total', l: 'Valor total', t: 'money' },
-        { k: 'status', l: 'Situaao', t: 'select', opts: ['novo', 'preparo', 'entrega', 'concludo', 'cancelado'], req: true },
+        { k: 'status', l: 'Situação', t: 'select', opts: ['novo', 'preparo', 'entrega', 'concludo', 'cancelado'], req: true },
         { k: 'note', l: 'Observação', t: 'textarea', full: true }
       ],
       defaults: () => ({ date: todaySP(), status: 'novo', total: 0 }),
@@ -9083,10 +9077,10 @@
         { k: 'customer', l: 'Cliente', strong: true },
         { k: 'phone', l: 'Telefone' },
         { k: 'total', l: 'Total', t: 'money', cls: 'num' },
-        { k: 'status', l: 'Situaao', t: 'badge' },
+        { k: 'status', l: 'Situação', t: 'badge' },
         { k: 'note', l: 'Observação' }
       ],
-      filters: [{ k: 'status', l: 'Situaao', opts: ['novo', 'preparo', 'entrega', 'concludo', 'cancelado'] }],
+      filters: [{ k: 'status', l: 'Situação', opts: ['novo', 'preparo', 'entrega', 'concludo', 'cancelado'] }],
       rowExtra: [{
         icon: 'skip_next', title: 'Avançar situação do pedido',
         show: (p) => ['novo', 'preparo', 'entrega'].includes(norm(p.status)),
@@ -9202,7 +9196,7 @@
         { k: 'date', l: 'Data da fatura', t: 'date', req: true },
         { k: 'dueDate', l: 'Vencimento', t: 'date', req: true },
         { k: 'amount', l: 'Valor', t: 'money', req: true },
-        { k: 'status', l: 'Situaao', t: 'select', opts: ['pendente', 'paga', 'vencida', 'cancelada'], req: true },
+        { k: 'status', l: 'Situação', t: 'select', opts: ['pendente', 'paga', 'vencida', 'cancelada'], req: true },
         { k: 'paidAt', l: 'Pago em', t: 'date' },
         { k: 'note', l: 'Observação', t: 'textarea', full: true }
       ],
@@ -9212,7 +9206,7 @@
         { k: 'date', l: 'Data', t: 'date' },
         { k: 'dueDate', l: 'Vencimento', t: 'date' },
         { k: 'amount', l: 'Valor', t: 'money', cls: 'num' },
-        { k: 'status', l: 'Situaao', t: 'badge' },
+        { k: 'status', l: 'Situação', t: 'badge' },
         { k: 'paidAt', l: 'Pago em', t: 'date' }
       ],
       rowExtra: [{
@@ -9249,7 +9243,7 @@
     // ---------- Ordens de serviço ----------
     'ordem-servico': OS_CRUD,
     'ordem-servico-situacoes': OS_STATUS_CRUD,
-    // ---------- Servicos ----------
+    // ---------- Serviços ----------
     'servico-catalogo': {
       collection: 'services', idPrefix: 'srv', addLabel: 'Novo serviço',
       intro: 'Catalogo de serviços prestados, com preço de referência e duração estimada, para uso em orçamentos e ordens de serviço.',
@@ -9263,7 +9257,7 @@
       ],
       defaults: () => ({ price: 0, duration: 60, active: true }),
       columns: [
-        { k: 'name', l: 'Serviao', strong: true },
+        { k: 'name', l: 'Serviço', strong: true },
         { k: 'price', l: 'Preço', t: 'money', cls: 'num' },
         { k: 'duration', l: 'Duração (min)', t: 'num', cls: 'num' },
         { k: 'note', l: 'Descrição' },
@@ -9283,7 +9277,7 @@
         { k: 'date', l: 'Data', t: 'date', req: true },
         { k: 'customer', l: 'Cliente', req: true },
         { k: 'total', l: 'Valor', t: 'money' },
-        { k: 'status', l: 'Situaao', t: 'select', opts: ['pendente', 'pago', 'enviado', 'entregue', 'cancelado'], req: true },
+        { k: 'status', l: 'Situação', t: 'select', opts: ['pendente', 'pago', 'enviado', 'entregue', 'cancelado'], req: true },
         { k: 'note', l: 'Observação', t: 'textarea', full: true }
       ],
       defaults: () => ({ date: todaySP(), status: 'pendente', total: 0 }),
@@ -9292,10 +9286,10 @@
         { k: 'date', l: 'Data', t: 'date' },
         { k: 'customer', l: 'Cliente' },
         { k: 'total', l: 'Valor', t: 'money', cls: 'num' },
-        { k: 'status', l: 'Situaao', t: 'badge' },
+        { k: 'status', l: 'Situação', t: 'badge' },
         { k: 'note', l: 'Observação' }
       ],
-      filters: [{ k: 'status', l: 'Situaao', opts: ['pendente', 'pago', 'enviado', 'entregue', 'cancelado'] }],
+      filters: [{ k: 'status', l: 'Situação', opts: ['pendente', 'pago', 'enviado', 'entregue', 'cancelado'] }],
       exportCsv: true, emptyText: 'Nenhum pedido Nuvemshop registrado.', searchPlaceholder: 'Buscar por pedido, cliente...'
     },
     'nuvemshop-estoque': {
@@ -9307,7 +9301,7 @@
         { k: 'sku', l: 'SKU / código' },
         { k: 'stock', l: 'Estoque na loja', t: 'number' },
         { k: 'syncedAt', l: 'Sincronizado em', t: 'date' },
-        { k: 'status', l: 'Situaao', t: 'select', opts: ['pendente', 'sincronizado', 'erro'], req: true },
+        { k: 'status', l: 'Situação', t: 'select', opts: ['pendente', 'sincronizado', 'erro'], req: true },
         { k: 'note', l: 'Observação', t: 'textarea', full: true }
       ],
       defaults: () => ({ stock: 0, syncedAt: todaySP(), status: 'pendente' }),
@@ -9316,7 +9310,7 @@
         { k: 'sku', l: 'SKU' },
         { k: 'stock', l: 'Estoque', t: 'num', cls: 'num' },
         { k: 'syncedAt', l: 'Sincronizado em', t: 'date' },
-        { k: 'status', l: 'Situaao', t: 'badge' }
+        { k: 'status', l: 'Situação', t: 'badge' }
       ],
       exportCsv: true, emptyText: 'Nenhum estoque Nuvemshop registrado.'
     },
@@ -9481,10 +9475,10 @@
         const cats = arr('nuvemshopCategories');
         return `<div class="two-col">
           <div class="card"><div class="card-head"><h3><span class="mi">shopping_bag</span>Últimos pedidos locais</h3><a class="btn sm ghost" href="#/nuvemshop-pedidos">Gerenciar</a></div><div class="card-body">
-            ${tableHtml([{ l: 'Pedido' }, { l: 'Cliente' }, { l: 'Valor', cls: 'num' }, { l: 'Situaao' }], orders.map((o) => `<tr><td><strong>${esc(o.number || '—')}</strong><span class="sub">${esc(dateBR(o.date))}</span></td><td>${esc(o.customer || '—')}</td><td class="num">${esc(money(o.total))}</td><td>${badge(o.status)}</td></tr>`).join(''), 'Nenhum pedido local registrado.', false)}
+            ${tableHtml([{ l: 'Pedido' }, { l: 'Cliente' }, { l: 'Valor', cls: 'num' }, { l: 'Situação' }], orders.map((o) => `<tr><td><strong>${esc(o.number || '—')}</strong><span class="sub">${esc(dateBR(o.date))}</span></td><td>${esc(o.customer || '—')}</td><td class="num">${esc(money(o.total))}</td><td>${badge(o.status)}</td></tr>`).join(''), 'Nenhum pedido local registrado.', false)}
           </div></div>
           <div class="card"><div class="card-head"><h3><span class="mi">inventory_2</span>Estoque espelhado</h3><a class="btn sm ghost" href="#/nuvemshop-estoque">Gerenciar</a></div><div class="card-body">
-            ${tableHtml([{ l: 'Produto' }, { l: 'SKU' }, { l: 'Estoque', cls: 'num' }, { l: 'Situaao' }], stock.map((s) => `<tr><td><strong>${esc(s.product || '—')}</strong></td><td>${esc(s.sku || '—')}</td><td class="num">${esc(fmtNum(s.stock))}</td><td>${badge(s.status)}</td></tr>`).join(''), 'Nenhum item de estoque local.', false)}
+            ${tableHtml([{ l: 'Produto' }, { l: 'SKU' }, { l: 'Estoque', cls: 'num' }, { l: 'Situação' }], stock.map((s) => `<tr><td><strong>${esc(s.product || '—')}</strong></td><td>${esc(s.sku || '—')}</td><td class="num">${esc(fmtNum(s.stock))}</td><td>${badge(s.status)}</td></tr>`).join(''), 'Nenhum item de estoque local.', false)}
           </div></div>
         </div>
         <div class="card"><div class="card-head"><h3><span class="mi">category</span>Categorias da loja</h3><span class="toolbar-count">${cats.length} categoria(s)</span></div><div class="card-body">
@@ -9889,8 +9883,8 @@
       ]
     },
     {
-      id: 'ordem-servico', title: 'Ordem de Serviao', icon: 'build_circle', children: [
-        { title: 'Ordem de Serviao', items: [{ id: 'ordem-servico', title: 'Ordem de Serviao' }, { id: 'ordem-servico-situacoes', title: 'Situaao de OS' }] }
+      id: 'ordem-servico', title: 'Ordem de Serviço', icon: 'build_circle', children: [
+        { title: 'Ordem de Serviço', items: [{ id: 'ordem-servico', title: 'Ordem de Serviço' }, { id: 'ordem-servico-situacoes', title: 'Situação de OS' }] }
       ]
     },
     {
@@ -9899,8 +9893,8 @@
       ]
     },
     {
-      id: 'servico', title: 'Serviao', icon: 'handyman', children: [
-        { title: 'Serviao', items: [{ id: 'servico-catalogo', title: 'Serviao' }, { id: 'servico-ordem-servico', title: 'Ordem de Serviao' }, { id: 'servico-status', title: 'Status OS' }] }
+      id: 'servico', title: 'Serviço', icon: 'handyman', children: [
+        { title: 'Serviço', items: [{ id: 'servico-catalogo', title: 'Serviço' }, { id: 'servico-ordem-servico', title: 'Ordem de Serviço' }, { id: 'servico-status', title: 'Status OS' }] }
       ]
     },
     {
