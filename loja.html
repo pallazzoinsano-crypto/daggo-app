@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Loja Online · Daggo Química</title>
+  <meta name="description" content="Catálogo digital Daggo Química: monte seu pedido e finalize pelo site ou WhatsApp." />
+  <meta name="theme-color" content="#0e7c66" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <style>
+    :root {
+      --green: #0e7c66; --green-dark: #0a5c4c; --ink: #17211e; --muted: #5f6f6a;
+      --line: #dfe8e5; --bg: #f5f8f7; --card: #ffffff; --orange: #d96a1c; --danger: #b3260a;
+      --radius: 16px; --shadow: 0 10px 30px rgba(14, 60, 48, .08);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body { font-family: 'DM Sans', system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.5; }
+    h1, h2, h3, strong { font-family: 'Sora', 'DM Sans', sans-serif; }
+    a { color: inherit; }
+    .mi { font-family: 'Material Symbols Rounded', sans-serif; }
+    header.top { position: sticky; top: 0; z-index: 20; background: rgba(255,255,255,.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+    .top-in { max-width: 1180px; margin: 0 auto; padding: 14px 18px; display: flex; align-items: center; gap: 12px; }
+    .logo { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+    .logo-badge { width: 38px; height: 38px; border-radius: 11px; background: var(--green); color: #fff; display: grid; place-items: center; font-family: 'Sora'; font-weight: 800; font-size: 18px; }
+    .logo strong { display: block; font-size: 15px; line-height: 1.1; }
+    .logo small { color: var(--muted); font-size: 12px; }
+    .top-spacer { flex: 1; }
+    .cart-btn { position: relative; border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 9px 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+    .cart-count { background: var(--green); color: #fff; border-radius: 999px; min-width: 22px; height: 22px; padding: 0 6px; display: inline-grid; place-items: center; font-size: 12px; font-weight: 700; }
+    main { max-width: 1180px; margin: 0 auto; padding: 22px 18px 90px; }
+    .hero { background: linear-gradient(135deg, var(--green-dark), var(--green)); color: #fff; border-radius: 22px; padding: 26px 26px 24px; box-shadow: var(--shadow); }
+    .hero h1 { margin: 0 0 8px; font-size: clamp(24px, 4vw, 34px); line-height: 1.15; }
+    .hero p { margin: 0; max-width: 680px; opacity: .93; }
+    .hero-badges { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+    .badge { background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.25); padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 22px 0 14px; }
+    .search { flex: 1; min-width: 200px; display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; }
+    .search input { border: 0; outline: 0; padding: 12px 0; width: 100%; font: inherit; background: transparent; }
+    .cat-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .pill { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 7px 13px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; color: var(--muted); }
+    .pill.active { background: var(--green); border-color: var(--green); color: #fff; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 14px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 2px 8px rgba(14, 60, 48, .04); }
+    .card-img { aspect-ratio: 4 / 3; background: #eef4f2; display: grid; place-items: center; position: relative; overflow: hidden; }
+    .card-img img { width: 100%; height: 100%; object-fit: cover; }
+    .card-img .ph { color: #9db5ad; font-weight: 700; font-size: 22px; letter-spacing: .04em; }
+    .card-body { padding: 12px 13px 13px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+    .card-body h3 { margin: 0; font-size: 14px; line-height: 1.3; }
+    .price { font-family: 'Sora'; font-weight: 700; font-size: 17px; color: var(--green-dark); margin-top: auto; }
+    .price small { font-family: 'DM Sans'; font-weight: 500; color: var(--muted); font-size: 12px; }
+    .card-actions { display: flex; align-items: center; gap: 8px; }
+    .btn { border: 0; border-radius: 11px; padding: 10px 14px; font: inherit; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px; transition: transform .08s ease, background .15s ease; }
+    .btn:active { transform: scale(.98); }
+    .btn.primary { background: var(--green); color: #fff; }
+    .btn.primary:hover { background: var(--green-dark); }
+    .btn.light { background: #eef4f2; color: var(--green-dark); }
+    .btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--ink); }
+    .btn.danger { background: #fdecea; color: var(--danger); }
+    .btn.full { width: 100%; }
+    .btn:disabled { opacity: .55; cursor: not-allowed; }
+    .qty { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+    .qty button { border: 0; background: #fff; width: 32px; height: 34px; font-size: 18px; cursor: pointer; color: var(--ink); }
+    .qty span { min-width: 26px; text-align: center; font-weight: 700; font-size: 14px; }
+    .note-box { background: #fff7ed; border: 1px solid #fed7aa; color: #7c2d12; border-radius: 12px; padding: 12px 14px; font-size: 14px; margin-top: 18px; }
+    .empty { text-align: center; padding: 44px 16px; color: var(--muted); background: #fff; border: 1px dashed var(--line); border-radius: var(--radius); }
+    footer { text-align: center; color: var(--muted); font-size: 13px; padding: 24px 16px 40px; }
+    /* Cart drawer */
+    .overlay { position: fixed; inset: 0; background: rgba(10, 25, 20, .5); z-index: 40; opacity: 0; pointer-events: none; transition: opacity .2s ease; }
+    .overlay.open { opacity: 1; pointer-events: auto; }
+    .drawer { position: fixed; top: 0; right: 0; height: 100dvh; width: min(430px, 100vw); background: #fff; z-index: 50; box-shadow: -16px 0 40px rgba(0,0,0,.18); transform: translateX(105%); transition: transform .24s ease; display: flex; flex-direction: column; }
+    .drawer.open { transform: translateX(0); }
+    .drawer-head { padding: 16px 18px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+    .drawer-head h2 { margin: 0; font-size: 18px; flex: 1; }
+    .icon-x { border: 0; background: #f2f6f5; width: 36px; height: 36px; border-radius: 10px; cursor: pointer; font-size: 16px; }
+    .drawer-body { flex: 1; overflow-y: auto; padding: 16px 18px; }
+    .drawer-foot { border-top: 1px solid var(--line); padding: 14px 18px 18px; background: #fbfdfc; }
+    .ci { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid #eef3f1; }
+    .ci img { width: 48px; height: 48px; border-radius: 10px; object-fit: cover; background: #eef4f2; }
+    .ci-info { flex: 1; min-width: 0; }
+    .ci-info strong { display: block; font-size: 13px; font-family: 'DM Sans'; font-weight: 700; }
+    .ci-info small { color: var(--muted); font-size: 12px; }
+    .ci-right { text-align: right; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+    .ci-right button { border: 0; background: transparent; color: var(--danger); font-size: 12px; cursor: pointer; padding: 0; }
+    .sum-row { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; margin-bottom: 6px; color: var(--muted); }
+    .sum-row.total { color: var(--ink); font-family: 'Sora'; font-weight: 700; font-size: 18px; margin: 8px 0 12px; }
+    .field { margin-bottom: 11px; }
+    .field label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+    .field input, .field select, .field textarea { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 10px 11px; font: inherit; font-size: 14px; background: #fff; color: var(--ink); }
+    .field textarea { min-height: 62px; resize: vertical; }
+    .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 11px; }
+    .mode-opt { border: 1px solid var(--line); border-radius: 11px; padding: 9px 10px; font-size: 13px; font-weight: 600; cursor: pointer; text-align: center; background: #fff; }
+    .mode-opt input { display: none; }
+    .mode-opt:has(input:checked) { border-color: var(--green); background: #eaf6f2; color: var(--green-dark); }
+    .section-title { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 9px; }
+    .success-box { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+    .success-box h3 { margin: 0 0 6px; }
+    .wa-link { display: inline-flex; align-items: center; gap: 8px; background: #16a34a; color: #fff; text-decoration: none; border-radius: 11px; padding: 10px 14px; font-weight: 700; margin-top: 8px; }
+    .toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 20px); background: #17211e; color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; opacity: 0; pointer-events: none; transition: all .2s ease; z-index: 80; max-width: calc(100vw - 32px); }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .hidden { display: none !important; }
+    @media (max-width: 640px) {
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .card-body { padding: 10px; }
+      .card-body h3 { font-size: 13px; }
+      .price { font-size: 15px; }
+      .hero { padding: 20px 18px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="top-in">
+      <a class="logo" href="#top" aria-label="Daggo Química">
+        <span class="logo-badge">D</span>
+        <span><strong id="storeName">Daggo Química</strong><small>Loja online</small></span>
+      </a>
+      <span class="top-spacer"></span>
+      <button class="cart-btn" id="openCart" type="button" aria-label="Abrir carrinho">
+        🛒 <span class="hide-sm">Carrinho</span> <span class="cart-count" id="cartCount">0</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <h1 id="catalogTitle">Catálogo Daggo</h1>
+      <p id="catalogDesc">Escolha os produtos, monte seu carrinho e finalize o pedido em poucos passos.</p>
+      <div class="hero-badges" id="heroBadges"></div>
+    </section>
+
+    <div id="catalogNote" class="note-box hidden"></div>
+
+    <div class="toolbar" id="toolbar">
+      <div class="search">
+        <span aria-hidden="true">🔎</span>
+        <input id="searchInput" type="search" placeholder="Buscar produto pelo nome ou código..." aria-label="Buscar produto" />
+      </div>
+    </div>
+    <div class="cat-pills" id="catPills"></div>
+
+    <div id="statusBox" class="empty">Carregando catálogo...</div>
+    <div class="grid" id="productGrid"></div>
+  </main>
+
+  <footer>
+    <div id="footerStore">Daggo Química</div>
+    <div style="margin-top:6px">Pedido enviado pelo catálogo digital. O pagamento e a confirmação são combinados com a loja.</div>
+    <div style="margin-top:8px"><a href="index.html">Conheça a Daggo Química</a></div>
+  </footer>
+
+  <div class="overlay" id="overlay"></div>
+  <aside class="drawer" id="drawer" aria-label="Carrinho e finalização do pedido">
+    <div class="drawer-head">
+      <h2 id="drawerTitle">Seu carrinho</h2>
+      <button class="icon-x" id="closeCart" type="button" aria-label="Fechar">✕</button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+    <div class="drawer-foot" id="drawerFoot"></div>
+  </aside>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+  (() => {
+    'use strict';
+    const API = window.location.protocol === 'file:' ? 'http://localhost:3109' : '';
+    const CART_KEY = 'daggo:lojaCart';
+    let data = null;
+    let products = [];
+    let cart = loadCart();
+    let query = '';
+    let step = 'cart'; // cart | checkout | done
+    let submitting = false;
+    let lastOrder = null;
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    const money = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    const digits = (s) => String(s || '').replace(/\D+/g, '');
+
+    function loadCart() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(CART_KEY) || '{}');
+        return raw && typeof raw === 'object' ? raw : {};
+      } catch { return {}; }
+    }
+    function saveCart() {
+      try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch { /* ignore */ }
+    }
+    function cartLines() {
+      return Object.entries(cart)
+        .map(([code, qty]) => ({ product: products.find((p) => p.code === code), qty: Number(qty) || 0 }))
+        .filter((l) => l.product && l.qty > 0);
+    }
+    function cartCount() { return cartLines().reduce((s, l) => s + l.qty, 0); }
+    function cartSubtotal() { return Math.round(cartLines().reduce((s, l) => s + l.product.price * l.qty, 0) * 100) / 100; }
+    function showPrice() { return data?.catalogConfig?.showPrice !== false; }
+
+    function toast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    function productImage(p) {
+      const img = String(p.image || '').trim();
+      if (!img) return '';
+      if (/^(data:|https?:|blob:)/i.test(img)) return img;
+      if (img.startsWith('/')) return API + img;
+      return img;
+    }
+
+    function renderHero() {
+      const cfg = data?.catalogConfig || {};
+      const store = data?.storeName || cfg.title || 'Daggo Química';
+      $('storeName').textContent = store;
+      $('footerStore').textContent = store + ' · ' + new Date().getFullYear();
+      document.title = (cfg.title || 'Loja Online') + ' · ' + store;
+      $('catalogTitle').textContent = cfg.title || 'Catálogo Daggo';
+      $('catalogDesc').textContent = cfg.description || 'Escolha os produtos, monte seu carrinho e finalize o pedido em poucos passos.';
+      const badges = [];
+      if (cfg.delivery !== false) badges.push('🚚 Entrega');
+      if (cfg.pickup !== false) badges.push('🏬 Retirada na loja');
+      if (data?.deliveryRates?.length) badges.push('Taxas por região');
+      badges.push('Pedido pelo site ou WhatsApp');
+      $('heroBadges').innerHTML = badges.map((b) => '<span class="badge">' + esc(b) + '</span>').join('');
+      const noteBox = $('catalogNote');
+      if (cfg.note) { noteBox.textContent = cfg.note; noteBox.classList.remove('hidden'); }
+      else noteBox.classList.add('hidden');
+    }
+
+    function filteredProducts() {
+      const q = query.trim().toLowerCase();
+      if (!q) return products;
+      return products.filter((p) => (p.name + ' ' + p.code).toLowerCase().includes(q));
+    }
+
+    function renderProducts() {
+      const grid = $('productGrid');
+      const status = $('statusBox');
+      if (data && data.enabled === false) {
+        status.textContent = 'O catálogo online está temporariamente desativado. Fale com a loja para fazer seu pedido.';
+        status.classList.remove('hidden');
+        grid.innerHTML = '';
+        $('toolbar').classList.add('hidden');
+        return;
+      }
+      const list = filteredProducts();
+      if (!list.length) {
+        status.textContent = products.length ? 'Nenhum produto encontrado para sua busca.' : 'Nenhum produto disponível no momento.';
+        status.classList.remove('hidden');
+        grid.innerHTML = '';
+        return;
+      }
+      status.classList.add('hidden');
+      grid.innerHTML = list.map((p) => {
+        const img = productImage(p);
+        const inCart = Number(cart[p.code] || 0);
+        return '<article class="card">' +
+          '<div class="card-img">' + (img ? '<img src="' + esc(img) + '" alt="' + esc(p.name) + '" loading="lazy">' : '<span class="ph">DAGGO</span>') + '</div>' +
+          '<div class="card-body"><h3>' + esc(p.name) + '</h3>' +
+          '<div class="price">' + (showPrice() ? money(p.price) + ' <small>/ un.</small>' : 'Sob consulta') + '</div>' +
+          '<div class="card-actions">' +
+          (inCart > 0
+            ? '<div class="qty"><button type="button" data-dec="' + esc(p.code) + '" aria-label="Diminuir">−</button><span>' + inCart + '</span><button type="button" data-inc="' + esc(p.code) + '" aria-label="Aumentar">+</button></div><button class="btn primary" style="flex:1" type="button" data-open-cart>Ver carrinho</button>'
+            : '<button class="btn primary full" type="button" data-inc="' + esc(p.code) + '">Adicionar</button>') +
+          '</div></div></article>';
+      }).join('');
+    }
+
+    function renderCartButton() {
+      $('cartCount').textContent = String(cartCount());
+    }
+
+    function renderCartFooter() {
+      const footEl = $('drawerFoot');
+      if (!cartLines().length) { footEl.innerHTML = ''; return; }
+      footEl.innerHTML =
+        '<div class="sum-row"><span>Subtotal (' + cartCount() + (cartCount() === 1 ? ' item' : ' itens') + ')</span><strong>' + (showPrice() ? money(cartSubtotal()) : 'Sob consulta') + '</strong></div>' +
+        '<div class="sum-row" style="font-size:12px"><span>Taxa de entrega é calculada na próxima etapa.</span></div>' +
+        '<button class="btn primary full" type="button" data-go-checkout>' + (showPrice() ? 'Finalizar pedido' : 'Solicitar orçamento') + '</button>';
+    }
+
+    function checkoutTotals() {
+      const bodyEl = $('drawerBody');
+      const checked = bodyEl.querySelector('input[name="fMode"]:checked');
+      const isDelivery = checked && checked.value === 'entrega';
+      const rateName = isDelivery ? ($('fRate')?.value || '') : '';
+      const rate = isDelivery && rateName ? (data?.deliveryRates || []).find((r) => r.name === rateName) : null;
+      const fee = rate ? Number(rate.fee || 0) : 0;
+      return { isDelivery, rate, fee, subtotal: cartSubtotal(), total: Math.round((cartSubtotal() + fee) * 100) / 100 };
+    }
+
+    function renderCheckoutFooter() {
+      if (step !== 'checkout') return;
+      const t = checkoutTotals();
+      const footEl = $('drawerFoot');
+      const totalTxt = !showPrice() ? 'Sob consulta'
+        : (t.isDelivery && !t.rate ? 'A combinar' : money(t.total));
+      footEl.innerHTML =
+        '<div class="sum-row"><span>Subtotal (' + cartCount() + (cartCount() === 1 ? ' item' : ' itens') + ')</span><span>' + (showPrice() ? money(t.subtotal) : 'Sob consulta') + '</span></div>' +
+        (t.isDelivery
+          ? '<div class="sum-row"><span>Entrega' + (t.rate ? ' — ' + esc(t.rate.name) : '') + '</span><span>' + (t.rate ? money(t.fee) : 'A combinar') + '</span></div>'
+          : '<div class="sum-row"><span>Retirada na loja</span><span>Grátis</span></div>') +
+        '<div class="sum-row total"><span>Total</span><span>' + totalTxt + '</span></div>' +
+        '<button class="btn primary full" type="button" data-submit-order' + (submitting ? ' disabled' : '') + '>' + (submitting ? 'Enviando pedido...' : 'Enviar pedido') + '</button>';
+    }
+
+    function renderDrawer() {
+      const bodyEl = $('drawerBody');
+      const footEl = $('drawerFoot');
+      const cfg = data?.catalogConfig || {};
+
+      if (step === 'done' && lastOrder) {
+        $('drawerTitle').textContent = 'Pedido enviado';
+        const wa = digits(cfg.whatsapp || lastOrder.whatsapp || '');
+        const lines = cartLines();
+        const msg = encodeURIComponent(
+          'Olá! Acabei de fazer o pedido ' + lastOrder.id + ' pelo site.\n' +
+          (lastOrder.customer ? 'Nome: ' + lastOrder.customer + '\n' : '') +
+          'Total: ' + money(lastOrder.total)
+        );
+        bodyEl.innerHTML = '<div class="success-box">' +
+            '<h3>Pedido registrado!</h3>' +
+            '<div>Número: <strong>' + esc(lastOrder.id) + '</strong></div>' +
+            '<div>Total: <strong>' + money(lastOrder.total) + '</strong></div>' +
+            '<p style="margin:8px 0 0;font-size:13px">A loja vai confirmar seu pedido e combinar o pagamento e a entrega/retirada.</p>' +
+            (wa ? '<a class="wa-link" target="_blank" rel="noopener" href="https://wa.me/' + (wa.startsWith('55') ? wa : '55' + wa) + '?text=' + msg + '">Falar com a loja no WhatsApp</a>' : '') +
+          '</div>' +
+          '<button class="btn primary full" type="button" data-new-order>Fazer novo pedido</button>';
+        footEl.innerHTML = '';
+        return;
+      }
+
+      if (step === 'checkout') {
+        $('drawerTitle').textContent = 'Finalizar pedido';
+        const canDelivery = cfg.delivery !== false;
+        const canPickup = cfg.pickup !== false;
+        const rates = Array.isArray(data?.deliveryRates) ? data.deliveryRates : [];
+        bodyEl.innerHTML =
+          '<div class="section-title">Seus dados</div>' +
+          '<div class="field"><label for="fName">Nome completo *</label><input id="fName" type="text" autocomplete="name" maxlength="120" placeholder="Seu nome"></div>' +
+          '<div class="field"><label for="fPhone">WhatsApp / telefone *</label><input id="fPhone" type="tel" autocomplete="tel" maxlength="20" placeholder="(00) 00000-0000"></div>' +
+          '<div class="field"><label for="fEmail">E-mail (opcional)</label><input id="fEmail" type="email" autocomplete="email" maxlength="160" placeholder="voce@email.com"></div>' +
+          '<div class="section-title">Entrega ou retirada</div>' +
+          '<div class="modes">' +
+            (canDelivery ? '<label class="mode-opt"><input type="radio" name="fMode" value="entrega"' + (canPickup ? '' : ' checked') + '>🚚 Entrega</label>' : '') +
+            (canPickup ? '<label class="mode-opt"><input type="radio" name="fMode" value="retirada"' + (canDelivery ? ' checked' : '') + '>🏬 Retirada</label>' : '') +
+          '</div>' +
+          '<div id="deliveryFields" class="hidden">' +
+            '<div class="field"><label for="fRate">Região / bairro</label><select id="fRate"><option value="">Selecione (ou combinar taxa)</option>' +
+              rates.map((r) => '<option value="' + esc(r.name) + '">' + esc(r.name) + (r.city ? ' - ' + esc(r.city) : '') + ' · ' + money(r.fee) + (r.minOrder ? ' (mín. ' + money(r.minOrder) + ')' : '') + '</option>').join('') +
+            '</select></div>' +
+            '<div class="field"><label for="fAddress">Endereço completo *</label><input id="fAddress" type="text" autocomplete="street-address" maxlength="300" placeholder="Rua, número, bairro"></div>' +
+            '<div class="field"><label for="fCity">Cidade</label><input id="fCity" type="text" autocomplete="address-level2" maxlength="120" placeholder="Cidade"></div>' +
+          '</div>' +
+          '<div class="field"><label for="fNote">Observações do pedido</label><textarea id="fNote" maxlength="500" placeholder="Ponto de referência, horário, etc."></textarea></div>' +
+          '<button class="btn light full" type="button" data-back-cart>← Voltar ao carrinho</button>';
+        const syncMode = () => {
+          const checked = bodyEl.querySelector('input[name="fMode"]:checked');
+          const isDelivery = checked && checked.value === 'entrega';
+          $('deliveryFields')?.classList.toggle('hidden', !isDelivery);
+          renderCheckoutFooter();
+        };
+        bodyEl.querySelectorAll('input[name="fMode"]').forEach((r) => r.addEventListener('change', syncMode));
+        $('fRate')?.addEventListener('change', renderCheckoutFooter);
+        syncMode();
+        return;
+      }
+
+      $('drawerTitle').textContent = 'Seu carrinho';
+      const lines = cartLines();
+      if (!lines.length) {
+        bodyEl.innerHTML = '<div class="empty">Seu carrinho está vazio. Escolha produtos no catálogo para começar.</div>';
+        footEl.innerHTML = '<button class="btn light full" type="button" data-close-cart>Ver catálogo</button>';
+        return;
+      }
+      bodyEl.innerHTML = lines.map((l) => {
+        const img = productImage(l.product);
+        return '<div class="ci">' +
+          (img ? '<img src="' + esc(img) + '" alt="">' : '<div style="width:48px;height:48px;border-radius:10px;background:#eef4f2;display:grid;place-items:center;font-size:11px;font-weight:700;color:#9db5ad">DAGGO</div>') +
+          '<div class="ci-info"><strong>' + esc(l.product.name) + '</strong>' +
+          '<small>' + (showPrice() ? money(l.product.price) + ' / un.' : 'Sob consulta') + '</small>' +
+          '<div class="qty" style="margin-top:6px"><button type="button" data-dec="' + esc(l.product.code) + '" aria-label="Diminuir">−</button><span>' + l.qty + '</span><button type="button" data-inc="' + esc(l.product.code) + '" aria-label="Aumentar">+</button></div></div>' +
+          '<div class="ci-right"><strong>' + (showPrice() ? money(l.product.price * l.qty) : '') + '</strong>' +
+          '<button type="button" data-remove="' + esc(l.product.code) + '">Remover</button></div></div>';
+      }).join('');
+      renderCartFooter();
+    }
+
+    function openDrawer() {
+      renderDrawer();
+      $('drawer').classList.add('open');
+      $('overlay').classList.add('open');
+    }
+    function closeDrawer() {
+      $('drawer').classList.remove('open');
+      $('overlay').classList.remove('open');
+      if (step === 'done') { step = 'cart'; lastOrder = null; }
+    }
+
+    function refreshCartViews() {
+      saveCart();
+      renderProducts();
+      renderCartButton();
+      renderDrawer();
+    }
+    function addItem(code) {
+      const p = products.find((x) => x.code === code);
+      if (!p) return;
+      cart[code] = Math.min(999, (Number(cart[code]) || 0) + 1);
+      if (step === 'done') step = 'cart';
+      refreshCartViews();
+    }
+    function decItem(code) {
+      const n = (Number(cart[code]) || 0) - 1;
+      if (n <= 0) delete cart[code]; else cart[code] = n;
+      refreshCartViews();
+    }
+    function removeItem(code) {
+      delete cart[code];
+      refreshCartViews();
+    }
+
+    function buildOrderPayload() {
+      const bodyEl = $('drawerBody');
+      const name = $('fName')?.value.trim() || '';
+      const phone = $('fPhone')?.value.trim() || '';
+      const email = $('fEmail')?.value.trim() || '';
+      const note = $('fNote')?.value.trim() || '';
+      const checked = bodyEl.querySelector('input[name="fMode"]:checked');
+      const isDelivery = checked && checked.value === 'entrega';
+      const t = checkoutTotals();
+      const address = isDelivery ? ($('fAddress')?.value.trim() || '') : '';
+      const city = isDelivery ? ($('fCity')?.value.trim() || '') : '';
+      if (name.length < 2) { toast('Informe seu nome.'); $('fName')?.focus(); return null; }
+      if (digits(phone).length < 10) { toast('Informe um telefone com DDD.'); $('fPhone')?.focus(); return null; }
+      if (isDelivery && address.length < 5) { toast('Informe o endereço de entrega.'); $('fAddress')?.focus(); return null; }
+      const lines = cartLines();
+      if (!lines.length) { toast('Carrinho vazio.'); step = 'cart'; renderDrawer(); return null; }
+      if (t.rate && Number(t.rate.minOrder) > 0 && t.subtotal < Number(t.rate.minOrder)) {
+        toast('Pedido mínimo para ' + t.rate.name + ': ' + money(t.rate.minOrder) + '.');
+        return null;
+      }
+      return {
+        name,
+        payload: {
+          customer: { name, phone, email, address, city },
+          items: lines.map((l) => ({ code: l.product.code, qty: l.qty })),
+          mode: isDelivery ? 'entrega' : 'retirada',
+          deliveryRate: t.rate ? t.rate.name : '',
+          delivery: isDelivery,
+          note
+        }
+      };
+    }
+
+    async function submitOrder() {
+      if (submitting) return;
+      const built = buildOrderPayload();
+      if (!built) return;
+      submitting = true;
+      renderCheckoutFooter();
+      try {
+        const res = await fetch(API + '/api/storefront/order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(built.payload)
+        });
+        const out = await res.json().catch(() => null);
+        if (!res.ok || !out?.ok) throw new Error(out?.error || 'Não foi possível enviar o pedido.');
+        lastOrder = { ...out.order, customer: built.name, whatsapp: out.whatsapp || data?.catalogConfig?.whatsapp || '' };
+        cart = {};
+        saveCart();
+        step = 'done';
+        renderProducts();
+        renderCartButton();
+        renderDrawer();
+        toast('Pedido enviado com sucesso!');
+        submitting = false;
+      } catch (error) {
+        toast(error.message || 'Falha ao enviar o pedido.');
+        submitting = false;
+        renderCheckoutFooter();
+      }
+    }
+
+    // Eventos do drawer
+    $('drawerBody').addEventListener('click', (e) => {
+      const inc = e.target.closest('[data-inc]');
+      if (inc) { addItem(inc.getAttribute('data-inc')); return; }
+      const dec = e.target.closest('[data-dec]');
+      if (dec) { decItem(dec.getAttribute('data-dec')); return; }
+      const rem = e.target.closest('[data-remove]');
+      if (rem) { removeItem(rem.getAttribute('data-remove')); return; }
+      if (e.target.closest('[data-back-cart]')) { step = 'cart'; renderDrawer(); return; }
+      if (e.target.closest('[data-close-cart]')) { closeDrawer(); return; }
+      if (e.target.closest('[data-new-order]')) { step = 'cart'; lastOrder = null; renderProducts(); renderDrawer(); return; }
+    });
+    $('drawerFoot').addEventListener('click', (e) => {
+      if (e.target.closest('[data-go-checkout]')) { step = 'checkout'; renderDrawer(); return; }
+      if (e.target.closest('[data-submit-order]')) { submitOrder(); }
+    });
+
+    // Eventos do catálogo
+    $('productGrid').addEventListener('click', (e) => {
+      const inc = e.target.closest('[data-inc]');
+      if (inc) { addItem(inc.getAttribute('data-inc')); return; }
+      const dec = e.target.closest('[data-dec]');
+      if (dec) { decItem(dec.getAttribute('data-dec')); return; }
+      if (e.target.closest('[data-open-cart]')) openDrawer();
+    });
+    $('searchInput').addEventListener('input', (e) => { query = e.target.value; renderProducts(); });
+    $('openCart').addEventListener('click', openDrawer);
+    $('closeCart').addEventListener('click', closeDrawer);
+    $('overlay').addEventListener('click', closeDrawer);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+
+    async function init() {
+      renderCartButton();
+      try {
+        const res = await fetch(API + '/api/storefront', { cache: 'no-store' });
+        const out = await res.json().catch(() => null);
+        if (!res.ok || !out) throw new Error(out?.error || 'Falha ao carregar o catálogo.');
+        data = out;
+        products = Array.isArray(out.produtos) ? out.produtos : [];
+        let changed = false;
+        for (const code of Object.keys(cart)) {
+          if (!products.some((p) => p.code === code)) { delete cart[code]; changed = true; }
+        }
+        if (changed) saveCart();
+        renderHero();
+        renderProducts();
+        renderCartButton();
+        renderDrawer();
+      } catch (error) {
+        $('statusBox').textContent = 'Não foi possível carregar o catálogo agora. ' + (error.message || 'Verifique sua conexão e tente novamente.');
+        $('statusBox').classList.remove('hidden');
+      }
+    }
+
+    init();
+  })();
+  </script>
+</body>
+</html>

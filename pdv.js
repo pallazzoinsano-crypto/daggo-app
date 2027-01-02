@@ -184,7 +184,7 @@
 
   function apiBase() {
     if (window.DAGGO_SERVER) return String(window.DAGGO_SERVER).replace(/\/+$/, '');
-    if (window.location.protocol === 'file:') return 'http://localhost:3000';
+    if (window.location.protocol === 'file:') return 'http://localhost:3109';
     return window.location.origin;
   }
 
@@ -264,7 +264,10 @@
     try {
       const raw = localStorage.getItem(CUSTOMER_KEY);
       const c = raw ? JSON.parse(raw) : null;
-      return c && c.nome ? { nome: String(c.nome).slice(0, 120), telefone: String(c.telefone || '').slice(0, 30) } : null;
+      if (!c || !c.nome) return null;
+      const nome = String(c.nome).trim();
+      if (nome.toLowerCase() === 'consumidor final') return null;
+      return { nome: nome.slice(0, 120), telefone: String(c.telefone || '').slice(0, 30) };
     } catch { return null; }
   }
 
@@ -1008,9 +1011,13 @@
   function productImageUrl(image) {
     const raw = String(image || '').trim();
     if (!raw) return '';
-    if (!/^(https?:|data:|blob:)/i.test(raw) && window.DAGGO_APK && window.DAGGO_SERVER) {
+    // Se tem protocolo http/https/data:blob, usa como está
+    if (/^(https?:|data:|blob:)/i.test(raw)) return raw;
+    // Tenta usar o servidor configurado (se existir)
+    if (window.DAGGO_SERVER) {
       return String(window.DAGGO_SERVER).replace(/\/+$/, '') + '/' + raw.replace(/^\/+/, '');
     }
+    // Fallback: caminho relativo (funciona se servidor rodar depois)
     return raw;
   }
 
@@ -1701,7 +1708,7 @@
         bandeira: p.bandeira || '', autorizacao: p.autorizacao || '',
         valorRecebido: round2(p.valorRecebido != null ? p.valorRecebido : p.valor)
       })),
-      cliente: { nome: state.customer?.nome || '', telefone: state.customer?.telefone || '' },
+      cliente: { nome: state.customer?.nome || 'Consumidor final', telefone: state.customer?.telefone || '' },
       vendedor: hasSellerAuth() ? (state.sellerSession?.name || state.seller || '') : (state.seller || ''),
       tabelaPreco: state.priceTable || '',
       observacao: String($('saleNote')?.value || '').trim().slice(0, 500),
