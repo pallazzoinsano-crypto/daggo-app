@@ -144,7 +144,7 @@
     if (window.location.protocol !== 'file:') return window.location.origin;
     if (state.apiBase) return state.apiBase;
     // Aberto direto pelo arquivo (file://): descobre em qual porta o servidor local está rodando.
-    for (const port of [3000, 3109]) {
+    for (const port of [3109, 3000]) {
       const base = `http://localhost:${port}`;
       try {
         const ctrl = new AbortController();
@@ -154,7 +154,7 @@
         if (res.ok || res.status === 401 || res.status === 403 || res.status === 503) { state.apiBase = base; return base; }
       } catch { /* tenta a próxima porta */ }
     }
-    return 'http://localhost:3000';
+    return 'http://localhost:3109';
   }
   async function api(path, options = {}) {
     const headers = { ...(options.headers || {}) };
