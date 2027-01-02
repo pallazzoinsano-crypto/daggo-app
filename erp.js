@@ -725,7 +725,7 @@
   ];
 
   function userFormDefaults() {
-    return { id: '', name: '', role: 'usuario', pin: '', permissions: ['pdv'], shifts: [], active: true, notes: '' };
+    return { id: '', name: '', role: 'usuario', pin: '', permissions: ['pdv'], shifts: [], active: true, production: false, accessCode: '', notes: '' };
   }
 
   function openUserForm(item) {
@@ -813,6 +813,25 @@
           </div>
 
           <div class="card cad-card">
+            <div class="cad-section-head"><div><h3><span class="mi" style="font-size:18px;vertical-align:-3px;margin-right:6px;color:var(--orange);">factory</span>Produção</h3><p class="muted">Marque para liberar o acesso ao app Daggo Produção. O código gerado aqui é o único jeito de entrar no app.</p></div></div>
+            <div class="cad-grid">
+              <div class="field cad-col-4"><span>Acesso ao app Produção</span>
+                <label class="check" style="margin-top:8px;min-width:190px;"><input type="checkbox" id="uProduction"${u.production ? ' checked' : ''}><span><strong>Produção</strong></span></label>
+                <small class="muted" style="display:block;margin-top:6px;font-size:11px;">Ao marcar, o código de acesso do app Produção é gerado automaticamente.</small>
+              </div>
+              <div class="field cad-col-8" id="uProdCodeWrap" style="${u.production ? '' : 'display:none;'}">
+                <span>Código de acesso ao app Produção</span>
+                <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap;">
+                  <input class="input" id="uProdCode" readonly value="${esc(u.accessCode||'')}" placeholder="Gerado ao marcar Produção" style="flex:1;min-width:160px;">
+                  <button type="button" class="btn" id="uProdCopy"><span class="mi">content_copy</span>Copiar</button>
+                  <button type="button" class="btn" id="uProdNew" title="Gerar outro código">Gerar novo</button>
+                </div>
+                <small class="muted" style="display:block;margin-top:6px;font-size:11px;">Informe este código no app Daggo Produção. Sem ele o app não abre. Salve o usuário depois de copiar.</small>
+              </div>
+            </div>
+          </div>
+
+          <div class="card cad-card">
             <div class="cad-section-head"><div><h3>Permissões</h3><p class="muted">Marque os módulos permitidos. "Acesso total (*)" libera tudo.</p></div></div>
             <div class="cad-checks" style="gap:10px 18px;">${permChecks}</div>
             <small class="muted" style="display:block;margin-top:10px;">As permissões são salvas como lista (ex.: pdv, vendas). O controle efetivo depende do login no servidor.</small>
@@ -847,6 +866,27 @@
     if (active) active.addEventListener('change', () => syncActive(active));
     if (activeAccess) activeAccess.addEventListener('change', () => syncActive(activeAccess));
     syncActive(active || activeAccess);
+
+    const prodCheck = q('uProduction');
+    const prodWrap = q('uProdCodeWrap');
+    const prodCode = q('uProdCode');
+    const prodCopy = q('uProdCopy');
+    const prodNew = q('uProdNew');
+    const syncProduction = () => {
+      const on = !!(prodCheck && prodCheck.checked);
+      if (prodWrap) prodWrap.style.display = on ? '' : 'none';
+      if (on && prodCode && !String(prodCode.value || '').trim()) {
+        prodCode.value = genAccessCode('PRD', arr('users'));
+      }
+    };
+    if (prodCheck) prodCheck.addEventListener('change', syncProduction);
+    if (prodNew) prodNew.addEventListener('click', () => {
+      if (prodCheck && !prodCheck.checked) prodCheck.checked = true;
+      if (prodCode) prodCode.value = genAccessCode('PRD', arr('users'));
+      syncProduction();
+    });
+    if (prodCopy) prodCopy.addEventListener('click', () => copyAccessCode(prodCode ? prodCode.value : ''));
+    syncProduction();
 
     form.querySelectorAll('input[name="uPerm"]').forEach((cb) => {
       cb.addEventListener('change', () => {
@@ -887,6 +927,17 @@
       const shifts = (q('uShifts').value || '').split(',').map(x => x.trim()).filter(Boolean);
       const notes = (q('uNotes').value || '').trim();
       const activeVal = !!(q('uActive') && q('uActive').checked);
+      const production = !!(q('uProduction') && q('uProduction').checked);
+      const users = arr('users');
+      let accessCode = production ? String((q('uProdCode') && q('uProdCode').value) || '').trim().toUpperCase() : '';
+      if (production) {
+        const others = users.filter(x => x.id !== (u.id || ''));
+        if (!accessCode) accessCode = genAccessCode('PRD', others);
+        if (others.some(x => String(x.accessCode || '').trim().toUpperCase() === accessCode)) {
+          accessCode = genAccessCode('PRD', others);
+          if (q('uProdCode')) q('uProdCode').value = accessCode;
+        }
+      }
 
       const record = {
         ...u,
@@ -909,10 +960,11 @@
         permissions,
         shifts,
         active: activeVal,
+        production,
+        accessCode,
         notes
       };
 
-      const users = arr('users');
       const i = users.findIndex(x => x.id === record.id);
       if (i >= 0) users[i] = { ...users[i], ...record }; else users.push(record);
       try {
@@ -8379,18 +8431,21 @@
         { k: 'pin', l: 'PIN / senha', ph: 'Opcional' },
         { k: 'permissions', l: 'Permissões', t: 'csv', ph: 'pdv, vendas, financeiro, relatorios (ou *)' },
         { k: 'shifts', l: 'Turnos', t: 'csv', ph: 'Ex.: Turno livre' },
+        { k: 'production', l: 'Produção', t: 'check' },
         { k: 'active', l: 'Ativo', t: 'check', def: true }
       ],
-      defaults: () => ({ role: 'usuario', permissions: ['pdv'], shifts: [], active: true }),
+      defaults: () => ({ role: 'usuario', permissions: ['pdv'], shifts: [], active: true, production: false, accessCode: '' }),
       columns: [
         { k: 'name', l: 'Usuário', strong: true },
         { k: 'role', l: 'Perfil', t: 'badge' },
         { k: 'permissions', l: 'Permissões', get: (u) => esc((u.permissions || []).join(', ') || '?') },
         { k: 'shifts', l: 'Turnos', get: (u) => esc((u.shifts || []).join(', ') || '?') },
+        { k: 'production', l: 'Produção', get: (u) => u.production ? '<span class="badge green">Sim</span>' : '<span class="badge">Não</span>' },
+        { k: 'accessCode', l: 'Código Produção', get: (u) => u.production ? accessCodeCell(u) : '<span class="badge">—</span>' },
         { k: 'active', l: 'Ativo', t: 'bool' }
       ],
-      filters: [{ k: 'role', l: 'Perfil', opts: ['admin', 'gerente', 'vendedor', 'caixa', 'usuario'] }, { k: 'active', l: 'Ativo', opts: [{ value: 'true', label: 'Ativos' }, { value: 'false', label: 'Inativos' }] }],
-      searchKeys: ['name', 'role', (u) => (u.permissions || []).join(' '), (u) => (u.shifts || []).join(' ')],
+      filters: [{ k: 'role', l: 'Perfil', opts: ['admin', 'gerente', 'vendedor', 'caixa', 'usuario'] }, { k: 'production', l: 'Produção', opts: [{ value: 'true', label: 'Com Produção' }, { value: 'false', label: 'Sem Produção' }] }, { k: 'active', l: 'Ativo', opts: [{ value: 'true', label: 'Ativos' }, { value: 'false', label: 'Inativos' }] }],
+      searchKeys: ['name', 'role', 'accessCode', (u) => (u.permissions || []).join(' '), (u) => (u.shifts || []).join(' ')],
       exportCsv: true, emptyText: 'Nenhum usuário cadastrado.',
       rowExtra: [
         {

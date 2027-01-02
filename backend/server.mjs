@@ -118,7 +118,7 @@ const json = (res, status, body) => {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, x-admin-token, x-driver-token, x-seller-token',
+    'Access-Control-Allow-Headers': 'Content-Type, x-admin-token, x-driver-token, x-seller-token, x-producao-token',
     'Cache-Control': 'no-store'
   });
   res.end(JSON.stringify(body));
@@ -911,6 +911,42 @@ const verifySeller = async (req) => {
   const seller = findRegisteredSeller(code, erp);
   if (!seller) throw new HttpError(401, 'Código de vendedor inválido ou vendedor inativo.');
   return { id: String(seller.id || ''), name: String(seller.name || '').trim() };
+};
+
+// Usuário do ERP marcado como Produção (com código de acesso) libera o app Daggo Produção.
+const findProductionUser = (code, erp) => {
+  const clean = String(code || '').trim().toUpperCase();
+  if (!clean) return null;
+  let found = null;
+  for (const u of (Array.isArray(erp?.users) ? erp.users : [])) {
+    if (u?.production !== true) continue;
+    const expected = String(u?.accessCode || '').trim().toUpperCase();
+    if (!expected) continue;
+    const ok = safeEqual(clean, expected);
+    if (ok && u?.active !== false && !found) found = u;
+  }
+  return found;
+};
+
+const userIdentity = (u) => ({ id: String(u?.id || ''), name: String(u?.name || '').trim() });
+
+const verifyProduction = async (req) => {
+  const code = String(req.headers['x-producao-token'] || '').trim();
+  if (!code) throw new HttpError(401, 'Informe o código de acesso do app Produção.');
+  const erp = await getErp();
+  const user = findProductionUser(code, erp);
+  if (!user) throw new HttpError(401, 'Código de Produção inválido ou usuário inativo.');
+  return userIdentity(user);
+};
+
+// App Produção aceita o código de um usuário marcado como Produção no ERP (ou token admin).
+const authorizeProduction = async (req) => {
+  if (req.headers['x-producao-token']) {
+    const user = await verifyProduction(req);
+    return { role: 'production', user };
+  }
+  verifyAdmin(req);
+  return { role: 'admin', user: null };
 };
 
 // PDV aceita token de administração (acesso total) ou código de vendedor cadastrado no ERP.
@@ -4624,7 +4660,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, x-admin-token, x-driver-token, x-seller-token',
+      'Access-Control-Allow-Headers': 'Content-Type, x-admin-token, x-driver-token, x-seller-token, x-producao-token',
       'Access-Control-Max-Age': '86400'
     });
     res.end();
@@ -5094,7 +5130,14 @@ const server = http.createServer(async (req, res) => {
     // -----------------------------------------------------------------
     // Produ??o (app simples / integra??es): lista produtos e lan?a produ??o
     // -----------------------------------------------------------------
+    if (req.method === 'GET' && path === '/api/producao/acesso') {
+      const auth = await authorizeProduction(req);
+      json(res, 200, { ok: true, usuario: auth.user || { id: 'admin', name: 'Administrador' }, papel: auth.role });
+      return;
+    }
+
     if (req.method === 'GET' && (path === '/api/producao/produtos' || path === '/api/produtos')) {
+      await authorizeProduction(req);
       const [erp, catalog] = await Promise.all([getErp(), getProducts(PDV_CATALOG)]);
       const erpProducts = Array.isArray(erp?.products) ? erp.products : [];
       const byCode = new Map();
@@ -5142,7 +5185,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && path === '/api/producao') {
-      verifyAdmin(req);
+      const productionAuth = await authorizeProduction(req);
       const body = await readJson(req, 2_000_000);
       const lancamentos = Array.isArray(body?.lancamentos) ? body.lancamentos : null;
       if (!lancamentos) throw new HttpError(400, 'Envie os lançamentos (lancamentos).');
@@ -5284,7 +5327,7 @@ const server = http.createServer(async (req, res) => {
           fromLocation: 'Produção',
           toLocation: 'Estoque',
           note,
-          user: String(raw?.operador || 'App Produção').trim() || 'App Produção'
+          user: String(raw?.operador || productionAuth?.user?.name || 'App Produção').trim() || 'App Produção'
         });
         if (extId) existingExternalIds.add(extId);
         applied.push({

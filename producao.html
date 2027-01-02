@@ -1,0 +1,1781 @@
+<!doctype html>
+<!--
+  ============================================================
+  DAGGO PRODUÇÃO — HTML único (arquivo só, sem dependências)
+  Versão do app: 1.0.4
+  ============================================================
+  INSTRUÇÕES PARA O CLAUDE GERAR O INSTALADOR DE CELULAR (APK):
+  1. Usar este arquivo como tela única do app (Capacitor ou WebView).
+     Nome do app: Daggo Produção · appId sugerido: com.daggo.producao
+     O visual é o mesmo do modelo aprovado (grafite quente + laranja,
+     igual ao PDV) — não trocar cores, topo, menu nem barra de baixo.
+  2. Permissões: INTERNET e CÂMERA (escanear código de barras).
+  3. Permitir HTTP na rede local (usesCleartextTraffic=true), porque o
+     ERP pode estar num endereço tipo http://192.168.x.x:porta.
+  4. ATUALIZAÇÃO AUTOMÁTICA DO APP: ao abrir, o app confere se existe
+     versão nova (onde o instalador/HTML novo estiver hospedado),
+     avisa e atualiza por cima SEM apagar os dados do WebView —
+     endereço do ERP, produtos em cache e lançamentos pendentes ficam
+     guardados no localStorage e precisam sobreviver à atualização.
+  5. Sem cadastro de produto neste app: os produtos vêm só do ERP.
+     Tela limpa: ligar com o ERP fica SÓ no menu (sem botão, selo nem
+     engrenagem no topo e sem botão na tela de produtos). No menu, o
+     item mostra se está ligado; tocando nele, se o endereço já estiver
+     salvo, conecta na hora sozinho, sem apertar mais nada. Depois, ao
+     abrir, a cada 30s e ao voltar pra tela, o app puxa os produtos e
+     manda os pendentes sozinho.
+     Não colocar botão "Atualizar", "Salvar" nem "Enviar pendentes",
+     e não remontar a tela enquanto a quantidade está sendo digitada.
+     Ao clicar Lançar, mostrar "Lançado" na hora e enviar em segundo
+     plano. O botão Lançar da barra de baixo só leva pra lista —
+     nunca abre um produto sozinho.
+  6. MODO TESTE: sem ERP ligado (ou sem produtos), abre com o modo
+     teste LIGADO — produtos de exemplo e lançamentos de exemplo só
+     pra mostrar como vai ficar. Nada do teste é salvo nos dados
+     reais nem enviado ao ERP. Ligando o ERP de verdade (menu >
+     Ligar com o ERP), o teste desliga sozinho e entram os produtos
+     reais. No menu dá pra ligar/desligar o teste na mão.
+
+  ROTAS QUE O BACKEND DO ERP PRECISA TER:
+  - GET  /api/producao/acesso -> confere o código de Produção (header
+    x-producao-token) gerado no cadastro de usuários do ERP. O app só
+    abre e só fala com o ERP com um código de Produção válido.
+  - GET  /api/produtos   -> lista de produtos cadastrados no ERP.
+    Exige o header x-producao-token com o código de Produção válido
+    (ou x-admin-token com o token administrativo do ERP).
+    Aceita: [ {...}, {...} ] ou { "produtos": [ {...} ] }
+    Cada produto: { codigo, codigoBarras, nome, unidade, estoque, preco }
+  - POST /api/producao   -> recebe os lançamentos e soma a quantidade
+    no estoque pelo código. Corpo:
+    { "origem": "daggo-producao",
+      "lancamentos": [ { "id", "codigo", "produto", "quantidade",
+                         "unidade", "lote", "observacao", "leitura",
+                         "data" } ] }
+    IMPORTANTE: o "id" é único por lançamento — se o mesmo id chegar
+    de novo (reenvio automático), o ERP NÃO pode somar duas vezes.
+  ============================================================
+-->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<meta name="theme-color" content="#1d1c1a" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="daggo-versao" content="1.0.5" />
+<link rel="icon" href="data:," />
+<title>Daggo Produção</title>
+<style>
+  /* Identidade Daggo: grafite quente + laranja, igual ao ERP/PDV.
+     Tema escuro fixo — ferramenta de fábrica, tela de celular. */
+  :root{
+    --bg:#1d1c1a; --surface:#2a2926; --surface-2:#35332f;
+    --text:#f5f2ec; --dim:#a8a29a; --border:#403e39;
+    --accent:#f4511e; --green:#22c55e; --red:#f87171;
+    --grad:linear-gradient(135deg,#ff6a2b,#f04e23);
+    --glow:0 8px 24px rgba(240,78,35,.45);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg);color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    min-height:100dvh;
+  }
+  button,input{font:inherit;color:inherit}
+  button{cursor:pointer;border:0;background:none;min-height:44px}
+  button:disabled{opacity:.5;cursor:default}
+  [hidden]{display:none!important}
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .wrap{max-width:576px;margin:0 auto;padding:0 16px}
+  @media (min-width:768px){.wrap{max-width:768px}}
+  svg{display:block;flex:0 0 auto}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes pulse{50%{opacity:.35}}
+  .spin{animation:spin 1s linear infinite}
+  .pulse{animation:pulse 1.2s ease-in-out infinite}
+
+  /* ---------- topo igual ao PDV ---------- */
+  header{position:sticky;top:0;z-index:40;background:var(--bg);padding-top:env(safe-area-inset-top,0px)}
+  .head{display:flex;align-items:center;gap:8px;height:72px;padding:0 12px;max-width:576px;margin:0 auto}
+  @media (min-width:640px){.head{gap:12px;padding:0 16px}}
+  @media (min-width:768px){.head{max-width:768px}}
+  .circle-btn{
+    width:40px;height:40px;border-radius:999px;flex:0 0 auto;position:relative;
+    border:1px solid var(--border);background:var(--surface);
+    display:flex;align-items:center;justify-content:center;color:var(--text);
+  }
+  @media (min-width:640px){.circle-btn{width:48px;height:48px}}
+  .head h1{flex:1;min-width:0;white-space:nowrap;font-size:15px;font-weight:600;margin:0}
+  @media (min-width:640px){.head h1{font-size:18px}}
+  .badge{
+    position:absolute;top:-2px;right:-2px;min-width:20px;padding:0 4px;
+    border-radius:999px;background:var(--accent);color:#fff;
+    font-size:12px;font-weight:700;text-align:center;line-height:20px;
+  }
+
+  /* ---------- menu lateral ---------- */
+  .drawer{position:fixed;inset:0;z-index:50}
+  .drawer .scrim{position:absolute;inset:0;width:100%;height:100%;background:rgba(0,0,0,.6);min-height:0}
+  .drawer aside{
+    position:absolute;top:0;bottom:0;left:0;width:288px;max-width:85vw;
+    background:#232220;border-right:1px solid var(--border);
+    padding:env(safe-area-inset-top,0px) 16px 24px;overflow-y:auto;
+    display:flex;flex-direction:column;
+  }
+  .drawer-head{display:flex;align-items:center;gap:12px;padding:16px 0}
+  .drawer-logo{
+    width:44px;height:44px;border-radius:16px;flex:0 0 auto;background:var(--accent);
+    color:#fff;font-size:24px;font-weight:900;display:flex;align-items:center;justify-content:center;
+  }
+  .drawer-brand{flex:1;min-width:0;line-height:1.2}
+  .drawer-brand .b1{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .drawer-brand .b1 span{color:var(--accent)}
+  .drawer-brand .b2{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.12em;color:var(--dim)}
+  .menu-sec{margin-top:20px}
+  .menu-sec>p{margin:0;padding:0 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.12em;color:var(--dim)}
+  .menu-items{margin-top:8px;display:flex;flex-direction:column;gap:4px}
+  .menu-items button{
+    display:flex;align-items:center;gap:12px;width:100%;text-align:left;
+    border-radius:12px;padding:12px;font-weight:700;color:var(--text);
+  }
+  .menu-items button:hover{background:var(--surface-2)}
+  .menu-items button.on{background:var(--accent);color:#fff}
+  .menu-items .lbl{flex:1;display:flex;flex-direction:column;gap:1px;line-height:1.25}
+  .menu-items .sub{font-size:12px;font-weight:600;color:var(--dim)}
+  .menu-items button.on .sub{color:rgba(255,255,255,.85)}
+  .menu-dot{width:9px;height:9px;border-radius:999px;background:var(--dim);flex:0 0 auto}
+  .menu-dot.ok{background:var(--green)}
+  .menu-dot.err{background:var(--red)}
+  .menu-dot.wait{background:var(--accent)}
+  .menu-badge{min-width:24px;border-radius:999px;background:var(--bg);color:var(--accent);padding:0 4px;font-size:12px;font-weight:700;text-align:center;line-height:20px}
+
+  main{padding-bottom:144px}
+  .view{display:none}
+  .view.on{display:block}
+
+  /* ---------- aviso ---------- */
+  .notice{
+    margin-top:12px;display:flex;align-items:flex-start;gap:8px;
+    border:1px solid;border-radius:16px;padding:16px;font-weight:600;
+  }
+  .notice.ok{border-color:var(--green);background:rgba(34,197,94,.16)}
+  .notice.err{border-color:var(--red);background:rgba(248,113,113,.16)}
+  .notice svg{margin-top:2px}
+  .notice-plain{margin-top:12px;border-radius:12px;background:var(--surface);padding:16px;font-weight:600}
+  .test-banner{
+    margin-top:12px;display:flex;align-items:center;gap:12px;
+    border:1px solid var(--green);background:rgba(34,197,94,.14);
+    border-radius:16px;padding:14px 16px;
+  }
+  .test-banner .tb-txt{flex:1;min-width:0;line-height:1.45}
+  .test-banner .tb-txt strong{display:block;font-size:16px}
+  .test-banner .tb-txt span{font-size:13px;color:var(--dim)}
+  .test-banner button{
+    flex:0 0 auto;border-radius:999px;background:var(--surface-2);
+    padding:10px 14px;font-weight:800;color:var(--text);
+  }
+
+  /* ---------- busca e modos ---------- */
+  .search{
+    margin-top:12px;display:flex;align-items:center;gap:8px;
+    border:1px solid var(--border);background:var(--surface-2);
+    border-radius:999px;padding:6px 6px 6px 20px;
+  }
+  .search .mag{color:var(--dim)}
+  .search input{
+    flex:1;min-width:0;background:transparent;border:0;outline:0;
+    padding:10px 0;font-size:18px;color:var(--text);
+  }
+  .search input::placeholder{color:var(--dim)}
+  .scan-btn{
+    width:44px;height:44px;border-radius:999px;flex:0 0 auto;color:var(--accent);
+    display:flex;align-items:center;justify-content:center;
+  }
+  .search .buscar{
+    flex:0 0 auto;border-radius:999px;background:var(--accent);color:#fff;
+    padding:10px 20px;font-weight:800;
+  }
+  .modes{
+    margin-top:12px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;
+    border:1px solid var(--border);background:var(--surface);
+    border-radius:999px;padding:4px;
+  }
+  .modes button{
+    display:flex;align-items:center;justify-content:center;gap:6px;
+    border-radius:999px;padding:10px 8px;font-weight:800;color:var(--dim);
+  }
+  .modes button.on{background:var(--accent);color:#fff}
+  .hint{margin:12px 0 0;padding:0 4px;font-size:14px;color:var(--dim);line-height:1.5}
+
+  .card{border:1px solid var(--border);background:var(--surface);border-radius:16px;padding:20px}
+  .card h2{margin:0;font-size:18px;font-weight:800}
+  .card p{margin:4px 0 0;font-size:14px;color:var(--dim);line-height:1.55}
+  .scan-card{margin-top:16px}
+  .btn-grad{
+    display:flex;align-items:center;justify-content:center;gap:12px;width:100%;
+    background:var(--grad);color:#fff;font-weight:800;border-radius:16px;
+    box-shadow:0 8px 24px rgba(240,78,35,.4);
+  }
+  .btn-grad:active{transform:scale(.99)}
+  .scan-card .btn-grad{margin-top:16px;padding:20px 24px;font-size:20px}
+  .notfound{margin-top:16px;border-color:var(--accent)}
+  .btn-soft{
+    width:100%;margin-top:16px;border-radius:12px;background:var(--surface-2);
+    padding:14px 20px;font-weight:700;color:var(--text);
+  }
+
+  /* ---------- produtos ---------- */
+  .sec-head{margin-top:20px;display:flex;align-items:center;gap:8px}
+  .sec-head .grid-ico{color:var(--accent)}
+  .sec-head h2{margin:0;font-weight:800;text-transform:uppercase;letter-spacing:.1em;font-size:16px}
+  .sec-head .count{margin-left:auto;font-size:14px;color:var(--dim)}
+  .status-line{
+    margin:4px 0 0;display:flex;align-items:center;gap:6px;
+    font-size:14px;font-weight:600;color:var(--dim);line-height:1.45;
+  }
+  .status-line.ok{color:var(--green)}
+  .status-line.err{color:var(--red)}
+  .status-dot{width:8px;height:8px;border-radius:999px;background:var(--dim);flex:0 0 auto}
+  .status-dot.ok{background:var(--green)}
+  .status-dot.err{background:var(--red)}
+  .status-dot.wait{background:var(--accent)}
+
+  .empty{margin-top:12px;text-align:center}
+  .empty .pkg{margin:0 auto;color:var(--dim)}
+  .empty .big{margin-top:8px;font-weight:700;color:var(--text);font-size:16px}
+  .empty .btn-grad{margin-top:16px;padding:16px 20px;font-size:18px;gap:8px;box-shadow:none}
+
+  .prod-list{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+  .prod-card{overflow:hidden;border:1px solid var(--border);background:var(--surface);border-radius:16px}
+  .prod-card.open{border-color:var(--accent)}
+  .prod-card.launched{border-color:var(--green)}
+  .prod-row{display:flex;align-items:center;gap:12px;padding:12px}
+  .prod-main{
+    display:flex;align-items:center;gap:12px;flex:1;min-width:0;
+    text-align:left;padding:0;color:var(--text);
+  }
+  .flask{
+    width:56px;height:56px;border-radius:12px;flex:0 0 auto;
+    background:#f3efe9;color:var(--accent);
+    display:flex;align-items:center;justify-content:center;
+  }
+  @media (min-width:640px){.flask{width:72px;height:72px}}
+  .prod-info{flex:1;min-width:0}
+  .prod-info .name{display:block;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+  .prod-info .code{display:block;margin-top:2px;font-size:14px;color:var(--dim)}
+  .prod-info .stock{display:block;font-size:14px;font-weight:600;color:var(--accent)}
+  .prod-info .stock.neg{color:var(--red)}
+  .prod-info .pend{color:var(--red)}
+  .prod-price{flex:0 0 auto;white-space:nowrap;font-size:15px;font-weight:800}
+  .plus-btn{
+    width:52px;height:52px;border-radius:999px;flex:0 0 auto;color:#fff;
+    background:var(--grad);box-shadow:0 8px 20px rgba(240,78,35,.45);
+    display:flex;align-items:center;justify-content:center;
+    transition:transform .18s ease;
+  }
+  @media (min-width:640px){.plus-btn{width:56px;height:56px}}
+  .plus-btn:active{transform:scale(.95)}
+  .plus-btn.rot{transform:rotate(45deg)}
+  .plus-btn.done{background:var(--green);box-shadow:none}
+
+  .launch-form{border-top:1px solid var(--border);background:rgba(29,28,26,.6);padding:16px}
+  .qty-label{display:block;font-size:18px;font-weight:800;margin-top:4px}
+  .qty-label span{color:var(--accent)}
+  .qty-row{margin-top:8px;display:flex;align-items:center;gap:12px}
+  .qty-minus{
+    width:64px;height:64px;border-radius:999px;flex:0 0 auto;
+    border:1px solid var(--border);background:var(--surface-2);color:var(--text);
+    display:flex;align-items:center;justify-content:center;
+  }
+  .qty-plus{
+    width:64px;height:64px;border-radius:999px;flex:0 0 auto;color:#fff;
+    background:var(--grad);box-shadow:0 8px 20px rgba(240,78,35,.45);
+    display:flex;align-items:center;justify-content:center;
+  }
+  .qty-input{
+    flex:1;min-width:0;border:2px solid var(--accent);background:var(--bg);
+    border-radius:16px;padding:16px 12px;text-align:center;
+    font-size:36px;font-weight:800;outline:0;color:var(--text);
+  }
+  .quick{margin-top:12px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .quick button{
+    border:1px solid var(--border);background:var(--surface-2);
+    border-radius:999px;padding:12px 0;font-weight:700;color:var(--text);
+  }
+  .fields{margin-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .fields label{font-size:14px;font-weight:600;color:var(--dim);display:block}
+  .fields input{
+    margin-top:4px;width:100%;border:1px solid var(--border);background:var(--bg);
+    border-radius:12px;padding:12px;font-size:16px;outline:0;color:var(--text);
+  }
+  .btn-launch{margin-top:16px;padding:16px 20px;font-size:20px;gap:8px}
+  .btn-launch.done{background:var(--green);box-shadow:none}
+  .launch-hint{margin-top:8px;text-align:center;font-size:14px;color:var(--dim)}
+
+  /* ---------- lançado hoje / histórico ---------- */
+  .today{margin-top:28px}
+  .today h2{margin:0;font-weight:800;text-transform:uppercase;letter-spacing:.1em;font-size:16px}
+  .entry-list{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+  .entry{display:flex;align-items:center;gap:12px;border-radius:12px;background:var(--surface);padding:12px 16px}
+  .entry .info{flex:1;min-width:0}
+  .entry .name{margin:0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .entry .meta{margin:0;font-size:14px;color:var(--dim);line-height:1.45}
+  .entry .right{text-align:right;flex:0 0 auto}
+  .entry .qty{margin:0;font-size:18px;font-weight:800}
+  .entry .qty small{font-size:14px;font-weight:600}
+  .entry .st{margin:0;font-size:12px;font-weight:700;color:var(--accent)}
+  .entry .st.sent{color:var(--green)}
+  .del-btn{border-radius:999px;background:var(--surface-2);color:var(--dim);padding:8px;display:flex;flex:0 0 auto;min-height:40px}
+  .del-confirm{border-radius:12px;background:var(--red);color:#1a0505;padding:8px 12px;font-weight:700;flex:0 0 auto}
+
+  .page-title{padding-top:20px;margin:0;font-size:24px;font-weight:800}
+  .page-sub{margin:2px 0 0;font-size:14px;color:var(--dim);line-height:1.55}
+  .two-btns{margin-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .two-btns button{
+    display:flex;align-items:center;justify-content:center;gap:8px;
+    border-radius:12px;padding:16px;font-weight:800;
+  }
+  .btn-accent{background:var(--accent);color:#fff}
+  .btn-surface{background:var(--surface-2);color:var(--text)}
+  .empty-center{margin-top:40px;text-align:center;color:var(--dim)}
+  .empty-center svg{margin:0 auto}
+  .empty-center .big{margin-top:12px;font-weight:600;color:var(--text)}
+  .empty-center p{margin:2px 0 0;font-size:14px;line-height:1.55}
+  .day-head{margin-top:24px}
+  .day-head h2{margin:0;font-weight:800;font-size:16px}
+  .day-head h2 span{font-size:14px;font-weight:600;color:var(--dim)}
+
+  /* ---------- produtos (aba) / ajustes ---------- */
+  .panel{margin-top:20px;border-radius:12px;background:var(--surface);padding:20px}
+  .panel h2{margin:0;font-weight:800;font-size:16px}
+  .panel p{margin:8px 0 0;font-size:14px;color:var(--dim);line-height:1.6}
+  .panel p strong{color:var(--text)}
+  .panel label{font-weight:700}
+  .url-input{
+    margin-top:8px;width:100%;border:1px solid var(--border);background:var(--bg);
+    border-radius:12px;padding:16px 12px;font-size:18px;outline:0;color:var(--text);
+  }
+  .panel .status-line{margin-top:12px;font-size:15px}
+  .panel .two-btns{margin-top:8px}
+  .connect-status{display:flex;align-items:center;gap:10px;margin-top:16px;border-radius:12px;background:var(--surface);padding:16px;font-weight:700;line-height:1.45}
+  .connect-status .status-dot{width:12px;height:12px}
+  .connect-status.ok{color:var(--green)}
+  .connect-status.err{color:var(--red)}
+  .btn-connect{margin-top:16px;padding:18px 20px;font-size:19px;gap:8px}
+  .tiny-row{margin-top:20px;display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--dim);font-size:13px}
+  .tiny-row button{color:var(--dim);font-weight:700;text-decoration:underline;min-height:44px}
+
+  /* ---------- barra inferior flutuante igual ao PDV ---------- */
+  .bottom{
+    position:fixed;left:0;right:0;bottom:0;z-index:40;padding:0 12px;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  .bottom-card{
+    max-width:576px;margin:0 auto 12px;display:flex;align-items:center;gap:12px;
+    border:1px solid var(--border);background:rgba(38,37,34,.95);
+    border-radius:16px;padding:12px;box-shadow:0 -8px 30px rgba(0,0,0,.45);
+  }
+  @media (min-width:768px){.bottom-card{max-width:768px}}
+  .factory-ico{
+    position:relative;width:48px;height:48px;border-radius:12px;flex:0 0 auto;
+    background:rgba(244,81,30,.18);color:var(--accent);
+    display:flex;align-items:center;justify-content:center;
+  }
+  .factory-ico .badge{top:-6px;right:-6px}
+  .bottom-info{flex:1;min-width:0;line-height:1.25}
+  .bottom-info .t1{margin:0;font-size:11px;color:var(--dim);line-height:1.35}
+  .bottom-info .t2{margin:0;font-size:18px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .btn-bottom{
+    flex:0 0 auto;display:flex;align-items:center;gap:8px;
+    background:var(--grad);color:#fff;border-radius:12px;
+    padding:16px 24px;font-size:18px;font-weight:800;box-shadow:var(--glow);
+  }
+  .btn-bottom:active{transform:scale(.98)}
+
+  /* ---------- scanner tela cheia ---------- */
+  .scanner{position:fixed;inset:0;z-index:50;background:#000;display:flex;flex-direction:column}
+  .scanner-head{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:calc(12px + env(safe-area-inset-top,0px)) 16px 12px;color:#fff;
+  }
+  .scanner-head p{margin:0;display:flex;align-items:center;gap:8px;font-size:18px;font-weight:800}
+  .scanner-close{border-radius:999px;background:rgba(255,255,255,.15);color:#fff;padding:12px;display:flex}
+  .scanner-view{position:relative;flex:1;overflow:hidden}
+  .scanner-view video{width:100%;height:100%;object-fit:cover}
+  .scanner-frame{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;
+  }
+  .scanner-frame div{width:85%;max-width:448px;height:160px;border:4px solid var(--accent);border-radius:12px}
+  .scanner-error{
+    position:absolute;left:16px;right:16px;top:16px;border-radius:12px;
+    background:rgba(0,0,0,.8);padding:16px;font-weight:600;color:#fff;line-height:1.5;
+  }
+  .scanner-foot{padding:16px;padding-bottom:calc(16px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));display:flex;flex-direction:column;gap:12px}
+  .scanner-foot .photo-err{margin:0;font-weight:600;color:var(--red)}
+  .photo-btn{
+    display:flex;align-items:center;justify-content:center;gap:8px;width:100%;
+    border-radius:12px;background:#fff;color:#000;padding:16px 20px;
+    font-size:18px;font-weight:800;cursor:pointer;min-height:56px;
+  }
+  .type-btn{width:100%;border-radius:12px;background:rgba(255,255,255,.15);color:#fff;padding:16px 20px;font-size:18px;font-weight:700}
+
+  /* ---------- tela de acesso por código de Produção ---------- */
+  .access-gate{
+    position:fixed;inset:0;z-index:100;background:var(--bg);
+    display:flex;flex-direction:column;justify-content:center;padding:24px;
+    overflow-y:auto;
+  }
+  .access-gate[hidden]{display:none}
+  .gate-head{max-width:420px;width:100%;margin:0 auto 18px;text-align:center}
+  .gate-logo{
+    width:64px;height:64px;margin:0 auto 12px;border-radius:18px;
+    background:var(--grad);color:#fff;display:flex;align-items:center;justify-content:center;
+    box-shadow:0 8px 24px rgba(240,78,35,.4);
+  }
+  .gate-head h1{margin:0;font-size:24px;font-weight:800}
+  .gate-head p{margin:6px 0 0;font-size:14px;color:var(--dim);line-height:1.5}
+  .gate-form{max-width:420px;width:100%;margin:0 auto;border:1px solid var(--border);background:var(--surface);border-radius:16px;padding:20px}
+  .gate-form label{display:block;font-weight:700;font-size:14px;margin-top:12px}
+  .gate-form label:first-child{margin-top:0}
+  .gate-form .url-input{text-transform:none}
+  .gate-notice{min-height:20px;margin:12px 0 0;font-size:14px;font-weight:600;color:var(--red);line-height:1.45}
+  .gate-notice.ok{color:var(--green)}
+  .gate-form .btn-grad{margin-top:14px;padding:18px 20px;font-size:19px;gap:8px}
+  .gate-foot{max-width:420px;width:100%;margin:14px auto 0;text-align:center;font-size:13px;color:var(--dim)}
+  .gate-foot a{color:var(--accent);font-weight:700;text-decoration:underline}
+
+  @media (prefers-reduced-motion:reduce){
+    *{transition:none!important;animation:none!important}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="head">
+    <button class="circle-btn" id="btnMenu" aria-label="Abrir menu"></button>
+    <h1>Daggo Produção</h1>
+    <button class="circle-btn" id="btnHistory" aria-label="Histórico de produção"></button>
+  </div>
+</header>
+
+<div class="drawer" id="drawer" hidden>
+  <button class="scrim" id="drawerScrim" aria-label="Fechar menu"></button>
+  <aside aria-label="Menu principal">
+    <div class="drawer-head">
+      <span class="drawer-logo" aria-hidden="true">D</span>
+      <div class="drawer-brand">
+        <div class="b1">DAGGO <span>QUÍMICA</span></div>
+        <div class="b2">Produção</div>
+      </div>
+      <button class="circle-btn" id="drawerClose" aria-label="Fechar menu"></button>
+    </div>
+    <div id="menuBox"></div>
+  </aside>
+</div>
+
+<main class="wrap">
+
+  <!-- ============ LANÇAR ============ -->
+  <section class="view on" id="view-lancar" aria-label="Lançar produção">
+    <div id="testBanner"></div>
+    <div id="launchNotice"></div>
+
+    <div class="search" id="searchBox">
+      <span class="mag" id="searchIco"></span>
+      <label class="sr-only" for="searchInput">Buscar produto</label>
+      <input id="searchInput" type="search" placeholder="Buscar produto" autocomplete="off" />
+      <button class="scan-btn" id="btnScanMini" aria-label="Escanear código de barras"></button>
+    </div>
+
+    <form class="search" id="codeBox" hidden>
+      <span class="mag" id="codeIco"></span>
+      <label class="sr-only" for="codeInput">Código do produto</label>
+      <input id="codeInput" type="text" placeholder="Digite o código do produto" autocomplete="off" />
+      <button class="buscar" type="submit" id="btnCodeSearch">Buscar</button>
+      <button class="scan-btn" type="button" id="btnScanCode" aria-label="Escanear código de barras"></button>
+    </form>
+
+    <div class="modes" role="group" aria-label="Jeito de lançar" id="modesBox"></div>
+
+    <div id="modeExtra"></div>
+    <div id="manualBox"></div>
+    <div id="todayBox"></div>
+  </section>
+
+  <!-- ============ HISTÓRICO ============ -->
+  <section class="view" id="view-historico" aria-label="Histórico de produção">
+    <h1 class="page-title">Histórico</h1>
+    <p class="page-sub" id="historySub"></p>
+    <div class="two-btns" style="grid-template-columns:1fr">
+      <button class="btn-surface" id="btnExport"></button>
+    </div>
+    <div id="historyNotice"></div>
+    <div id="historyBox"></div>
+  </section>
+
+  <!-- ============ PRODUTOS DO ERP ============ -->
+  <section class="view" id="view-produtos" aria-label="Produtos do ERP">
+    <div style="padding-top:16px">
+      <h1 class="page-title" style="padding-top:0">Produtos</h1>
+      <p class="page-sub" id="productsSub"></p>
+    </div>
+    <div class="search" style="padding-right:16px">
+      <span class="mag" id="prodSearchIco"></span>
+      <label class="sr-only" for="prodSearchInput">Buscar produto</label>
+      <input id="prodSearchInput" type="search" placeholder="Buscar produto" autocomplete="off" />
+    </div>
+    <div id="productsBox"></div>
+  </section>
+
+  <!-- ============ LIGAR COM O ERP ============ -->
+  <section class="view" id="view-ajustes" aria-label="Ligar com o ERP">
+    <h1 class="page-title">Ligar com o ERP</h1>
+    <p class="page-sub">Coloque o endereço uma vez. Depois liga sozinho toda vez que abrir o app.</p>
+
+    <form class="panel" id="erpForm" novalidate>
+      <label for="erpUrlInput">Endereço do ERP</label>
+      <input class="url-input" id="erpUrlInput" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+             placeholder="http://192.168.0.126:3109" />
+      <label for="erpCodeInput" style="margin-top:10px;display:block">Código de acesso do app Produção</label>
+      <input class="url-input" id="erpCodeInput" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
+             placeholder="Ex.: PRD12345678" />
+      <p id="erpHint"></p>
+      <div id="settingsNotice"></div>
+      <p class="connect-status" role="status" id="settingsStatus"></p>
+      <button class="btn-grad btn-connect" type="submit" id="btnConnect"></button>
+    </form>
+
+    <div class="tiny-row">
+      <span>Daggo Produção · versão 1.0.5</span>
+      <span>
+        <button type="button" id="btnLogout">Sair deste código</button>
+        <button type="button" id="btnDownload">Baixar este HTML</button>
+      </span>
+    </div>
+  </section>
+</main>
+
+<!-- ============ ACESSO POR CÓDIGO DE PRODUÇÃO ============ -->
+<div class="access-gate" id="accessGate" hidden>
+  <div class="gate-head">
+    <div class="gate-logo" id="gateLogo"></div>
+    <h1>Daggo Produção</h1>
+    <p>Entre com o código de acesso de Produção gerado no cadastro de usuários do ERP Daggo.</p>
+  </div>
+  <form class="gate-form" id="gateForm" novalidate>
+    <label for="gateUrlInput">Endereço do ERP</label>
+    <input class="url-input" id="gateUrlInput" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+           placeholder="http://192.168.0.126:3109" />
+    <label for="gateCodeInput">Código de acesso</label>
+    <input class="url-input" id="gateCodeInput" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
+           placeholder="Ex.: PRD12345678" />
+    <p class="gate-notice" id="gateNotice" role="alert"></p>
+    <button class="btn-grad" type="submit" id="gateBtn">Entrar</button>
+  </form>
+  <p class="gate-foot">Não tem o código? Peça ao administrador do ERP para marcar o seu usuário em <strong>Produção</strong> e gerar o código.</p>
+</div>
+
+<div class="bottom">
+  <div class="bottom-card">
+    <span class="factory-ico" id="factoryIco"></span>
+    <div class="bottom-info">
+      <p class="t1" id="todayLine1">Hoje · 0 lançamentos</p>
+      <p class="t2" id="todayLine2">0 itens</p>
+    </div>
+    <button class="btn-bottom" id="btnLaunchBottom"></button>
+  </div>
+</div>
+
+<div class="scanner" id="scanner" hidden>
+  <div class="scanner-head">
+    <p id="scannerTitle"></p>
+    <button class="scanner-close" id="scannerClose" aria-label="Fechar câmera"></button>
+  </div>
+  <div class="scanner-view">
+    <video id="scanVideo" aria-label="Câmera para ler o código de barras" playsinline muted></video>
+    <div class="scanner-frame" aria-hidden="true"><div></div></div>
+    <p class="scanner-error" id="scannerError" hidden></p>
+  </div>
+  <div class="scanner-foot">
+    <p class="photo-err" id="photoError" role="alert" hidden></p>
+    <label class="photo-btn" id="photoBtn">
+      <input type="file" accept="image/*" capture="environment" aria-label="Tirar foto do código de barras" class="sr-only" id="photoInput" />
+    </label>
+    <button class="type-btn" id="scannerType">Digitar o código</button>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ---------- ícones (mesmos do modelo: Lucide) ---------- */
+  function ico(paths, size){
+    return '<svg width="' + (size||22) + '" height="' + (size||22) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>';
+  }
+  var I = {
+    menu: ico('<path d="M4 6h16M4 12h16M4 18h16"/>'),
+    refresh: function(spin){ return '<svg class="' + (spin ? "spin" : "") + '" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>'; },
+    history: ico('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>'),
+    settings: ico('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.9 2.9l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.9-2.9l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.9-2.9l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.9 2.9l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.4 1z"/>'),
+    x: ico('<path d="M18 6 6 18M6 6l12 12"/>', 20),
+    xBig: ico('<path d="M18 6 6 18M6 6l12 12"/>', 24),
+    factory: ico('<path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M17 18h1M12 18h1M7 18h1"/>', 24),
+    factory20: ico('<path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M17 18h1M12 18h1M7 18h1"/>', 20),
+    package: function(s){ return ico('<path d="M11 21.7a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>', s||20); },
+    pen: ico('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>', 19),
+    keyboard: ico('<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/>', 19),
+    scan: function(s){ return ico('<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8v8M10.5 8v8M14 8v8M17 8v8"/>', s||19); },
+    search: ico('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>'),
+    grid: ico('<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>', 19),
+    flask: ico('<path d="M10 2v6.3L4.7 18a2 2 0 0 0 1.8 3h11a2 2 0 0 0 1.8-3L14 8.3V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/>', 30),
+    plus: function(s){ return ico('<path d="M12 5v14M5 12h14"/>', s||30); },
+    minus: ico('<path d="M5 12h14"/>', 28),
+    arrow: function(s){ return ico('<path d="M5 12h14M13 6l6 6-6 6"/>', s||22); },
+    check: function(s){ return ico('<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 5-5"/>', s||22); },
+    barcode: ico('<path d="M4 6v12M7.5 6v12M11 6v12M14.5 6v12M18 6v12M20.5 6v12"/>', 24),
+    camera: ico('<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3.5"/>', 24),
+    send: ico('<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>', 20),
+    download: ico('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/>', 20),
+    trash: ico('<path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>', 18),
+    clipboard: ico('<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6M9 16h6"/>', 44),
+    settings22: null
+  };
+  I.settings22 = ico('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.9 2.9l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.9-2.9l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.9-2.9l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.9 2.9l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.4 1z"/>', 22);
+
+  /* ---------- armazenamento no aparelho ---------- */
+  var K_URL = "daggo_producao_erp_url";
+  var K_CODE = "daggo_producao_codigo";
+  var K_PRODUCTS = "daggo_producao_products";
+  var K_ENTRIES = "daggo_producao_entries";
+  var K_LAST_SYNC = "daggo_producao_last_sync";
+  var K_TEST = "daggo_producao_modo_teste";
+
+  function load(key, fallback){
+    try{ var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; }
+    catch(e){ return fallback; }
+  }
+  function save(key, value){
+    /* No modo teste, nada de exemplo entra nos dados reais. */
+    if(testMode && (key === K_PRODUCTS || key === K_ENTRIES || key === K_LAST_SYNC)) return;
+    try{ localStorage.setItem(key, JSON.stringify(value)); }catch(e){}
+  }
+
+  var erpUrl = load(K_URL, "");
+  var producaoCode = String(load(K_CODE, "") || "").trim().toUpperCase();
+  var gateOpen = !producaoCode;
+  if(!erpUrl && /^https?:$/.test(location.protocol) &&
+     (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname) ||
+      /\.local$/.test(location.hostname))){
+    /* Aberto pelo próprio servidor do ERP: liga sozinho, sem digitar endereço. */
+    erpUrl = location.origin;
+    save(K_URL, erpUrl);
+  }
+  var products = load(K_PRODUCTS, []);
+  var entries = load(K_ENTRIES, []); /* mais novo primeiro */
+  var lastSync = load(K_LAST_SYNC, null);
+
+  /* ---------- modo teste (ligado pra mostrar como vai ficar) ---------- */
+  var TEST_PRODUCTS = [
+    { id: "teste-1001", code: "1001", barcode: "7891001001001", name: "Detergente Neutro 500 ml", unit: "un", stock: 1240, price: 2.30 },
+    { id: "teste-1002", code: "1002", barcode: "7891001002008", name: "Desinfetante Lavanda 1 L", unit: "un", stock: 860, price: 4.90 },
+    { id: "teste-1003", code: "1003", barcode: "7891001003005", name: "Água Sanitária 1 L", unit: "un", stock: 2100, price: 3.50 },
+    { id: "teste-1004", code: "1004", barcode: "7891001004002", name: "Sabão Líquido 1 L", unit: "un", stock: 640, price: 8.90 },
+    { id: "teste-1005", code: "1005", barcode: "7891001005009", name: "Amaciante Concentrado 500 ml", unit: "un", stock: 430, price: 9.90 },
+    { id: "teste-1006", code: "1006", barcode: "7891001006006", name: "Limpa Pisos 1 L", unit: "un", stock: 380, price: 6.90 }
+  ];
+  function testProducts(){ return TEST_PRODUCTS.map(function(p){ return Object.assign({}, p); }); }
+  function testEntries(){
+    var now = Date.now();
+    return [
+      { id: "teste-lanc-2", productId: "teste-1002", code: "1002", name: "Desinfetante Lavanda 1 L",
+        unit: "un", qty: 60, batch: "L2027-01", note: "", source: "manual",
+        ts: now - 60 * 60 * 1000, sent: true, test: true },
+      { id: "teste-lanc-1", productId: "teste-1001", code: "1001", name: "Detergente Neutro 500 ml",
+        unit: "un", qty: 120, batch: "L2027-01", note: "", source: "manual",
+        ts: now - 2 * 60 * 60 * 1000, sent: true, test: true }
+    ];
+  }
+  var savedTest = load(K_TEST, null);
+  var servedByHttp = /^https?:$/.test(location.protocol);
+  if (servedByHttp && !erpUrl) { erpUrl = location.origin || ""; save(K_URL, erpUrl); }
+  /* O app só abre com código de Produção válido; o modo teste não entra sozinho. */
+  var testMode = false;
+  if (servedByHttp && savedTest === true) { save(K_TEST, false); }
+  var syncStatus = erpUrl ? "atualizando" : "sem-erp"; /* teste | sem-erp | atualizando | ok | erro */
+  var tab = "lancar";
+  var mode = "manual";
+  var source = "manual";
+  var expandedId = null;
+  var justLaunchedId = null;
+  var form = { qty: "1", batch: "", note: "" };
+  var notFoundCode = null;
+  var launchNotice = null, historyNotice = "", settingsNotice = "";
+  var busy = false, syncing = false, sending = false;
+  var syncPromise = null, sendPromise = null, autoPromise = null, syncError = "";
+  var lastAutoAt = 0, deferredListRender = false;
+  var confirmDeleteId = null;
+  var lastProductsSig = "";
+  if(testMode) expandedId = products[0].id; /* abre um produto pra mostrar o lançamento */
+
+  /* ---------- utilidades ---------- */
+  function $(id){ return document.getElementById(id); }
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function norm(s){
+    return String(s == null ? "" : s).toLowerCase()
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  }
+  function fmtQty(v){
+    var n = Number(v) || 0;
+    return Number.isInteger(n) ? n.toLocaleString("pt-BR")
+      : n.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+  }
+  function fmtMoney(v){
+    return Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  }
+  function fmtTime(ts){
+    return new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  }
+  function fmtDay(ts){
+    var d = new Date(ts), today = new Date(), y = new Date(today);
+    y.setDate(today.getDate() - 1);
+    if(d.toDateString() === today.toDateString()) return "Hoje";
+    if(d.toDateString() === y.toDateString()) return "Ontem";
+    return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
+  }
+  function isToday(ts){ return new Date(ts).toDateString() === new Date().toDateString(); }
+  function newId(){
+    if(window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return "prod-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+  }
+  function vibrate(p){ if(navigator.vibrate) navigator.vibrate(p); }
+  function pendingEntries(){ return entries.filter(function(e){ return !e.sent; }); }
+  function pendingQtyFor(p){
+    return entries.reduce(function(s, e){
+      return s + (!e.sent && String(e.productId) === String(p.id) ? Number(e.qty) || 0 : 0);
+    }, 0);
+  }
+  function totalProducedFor(p){
+    return entries.reduce(function(s, e){
+      return s + (String(e.productId) === String(p.id) ? Number(e.qty) || 0 : 0);
+    }, 0);
+  }
+  function syncLabel(){
+    if(syncStatus === "sem-erp") return "ERP não ligado";
+    if(syncStatus === "atualizando") return "Atualizando do ERP…";
+    if(syncStatus === "erro") return "Sem contato — tentando sozinho";
+    return lastSync ? "ERP conectado · atualizado às " + fmtTime(lastSync) : "ERP conectado";
+  }
+  function statusLineHtml(semErpText, suffix){
+    var cls = (syncStatus === "ok" || testMode) ? "ok" : syncStatus === "erro" ? "err" : "";
+    var dot = (syncStatus === "ok" || testMode) ? "ok" : syncStatus === "erro" ? "err"
+      : syncStatus === "atualizando" ? "wait pulse" : "";
+    var text = syncStatus === "sem-erp" ? semErpText : syncLabel() + (suffix || "");
+    return { cls: cls, html: '<span class="status-dot ' + dot + '" aria-hidden="true"></span><span>' + esc(text) + '</span>' };
+  }
+
+  /* ---------- produtos vindos do ERP ---------- */
+  function pick(obj, names){
+    for(var i = 0; i < names.length; i++){
+      if(obj && obj[names[i]] !== undefined && obj[names[i]] !== null && obj[names[i]] !== "")
+        return obj[names[i]];
+    }
+    return "";
+  }
+  function erpNumber(v){
+    if(typeof v === "number" && isFinite(v)) return v;
+    if(typeof v === "string" && v.trim()){
+      var n = Number(v.replace(/\./g, "").replace(",", "."));
+      if(isFinite(n)) return n;
+    }
+    return null;
+  }
+  function normalizeProduct(p){
+    var code = String(pick(p, ["codigo", "code", "sku", "cod", "id"])).trim();
+    var id = pick(p, ["id", "produtoId", "_id"]);
+    return {
+      id: id === "" ? code : id,
+      code: code,
+      barcode: String(pick(p, ["codigoBarras", "codigo_barras", "barcode", "ean", "gtin"])).trim(),
+      name: String(pick(p, ["nome", "name", "descricao", "produto"])).trim(),
+      unit: String(pick(p, ["unidade", "unit", "un"]) || "un").trim() || "un",
+      stock: erpNumber(pick(p, ["estoque", "stock", "quantidade", "saldo"])),
+      price: erpNumber(pick(p, ["preco", "price", "valor", "precoVenda"]))
+    };
+  }
+  function extractList(data){
+    if(Array.isArray(data)) return data;
+    if(data && Array.isArray(data.produtos)) return data.produtos;
+    if(data && Array.isArray(data.products)) return data.products;
+    if(data && Array.isArray(data.data)) return data.data;
+    return null;
+  }
+  function findByCode(raw){
+    var q = norm(raw);
+    if(!q) return null;
+    var qz = q.replace(/^0+(?=\d)/, "");
+    for(var i = 0; i < products.length; i++){
+      var fields = [products[i].code, products[i].barcode, String(products[i].id)];
+      for(var j = 0; j < fields.length; j++){
+        var f = norm(fields[j]);
+        if(f && (f === q || f.replace(/^0+(?=\d)/, "") === qz)) return products[i];
+      }
+    }
+    return null;
+  }
+  function filterProducts(q){
+    var nq = norm(q);
+    if(!nq) return products;
+    return products.filter(function(p){
+      return norm(p.name).indexOf(nq) >= 0 || norm(p.code).indexOf(nq) >= 0 ||
+             norm(p.barcode).indexOf(nq) >= 0;
+    });
+  }
+
+  /* ---------- conversa com o ERP ---------- */
+  function erpFetch(path, options){
+    var ctrl = ("AbortController" in window) ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 10000) : null;
+    var opts = options || {};
+    var headers = Object.assign({}, opts.headers || {});
+    if (producaoCode) headers["x-producao-token"] = producaoCode;
+    opts.headers = headers;
+    if(ctrl) opts.signal = ctrl.signal;
+    return fetch(erpUrl + path, opts).then(function(res){
+      if(timer) clearTimeout(timer);
+      return res;
+    }, function(err){
+      if(timer) clearTimeout(timer);
+      throw err;
+    });
+  }
+
+  function formIsBeingUsed(){
+    var box = $("manualBox");
+    return !!(expandedId && box && box.contains(document.activeElement));
+  }
+
+  /* Atualiza a lista sem remontar a tela: só redesenha se a lista mudou
+     de verdade e ninguém está digitando a quantidade. */
+  function syncProducts(){
+    if(gateOpen) return Promise.resolve(false);
+    if(testMode){ syncStatus = "teste"; renderStatus(); return Promise.resolve(false); }
+    if(!erpUrl){ syncStatus = "sem-erp"; renderStatus(); return Promise.resolve(false); }
+    if(syncing && syncPromise) return syncPromise;
+    syncing = true;
+    if(syncStatus !== "ok"){ syncStatus = "atualizando"; renderStatus(); }
+    syncPromise = erpFetch("/api/produtos")
+      .then(function(res){
+        if(res.status === 404) throw new Error("rota");
+        if(!res.ok) throw new Error("http" + res.status);
+        return res.json();
+      })
+      .then(function(data){
+        var list = extractList(data);
+        if(!list) throw new Error("formato inesperado");
+        var next = list.map(normalizeProduct).filter(function(p){ return p.code && p.name; });
+        var changed = JSON.stringify(next) !== JSON.stringify(products);
+        products = next;
+        save(K_PRODUCTS, products);
+        lastSync = Date.now(); save(K_LAST_SYNC, lastSync);
+        syncStatus = "ok"; syncing = false; syncPromise = null; syncError = "";
+        if(changed && formIsBeingUsed()){ deferredListRender = true; renderStatus(); }
+        else if(changed) renderAll();
+        else renderStatus();
+        return true;
+      })
+      .catch(function(err){
+        syncStatus = "erro"; syncing = false; syncPromise = null;
+        if(err && (err.message === "http401" || err.message === "http403")){
+          lockApp("Código de Produção inválido, expirado ou usuário inativo. Informe o código gerado no cadastro de usuários do ERP.");
+          return false;
+        }
+        syncError = err && err.message === "rota"
+          ? "O ERP respondeu, mas ainda não tem a rota /api/produtos. Peça pro Claude criar essa rota no backend do ERP."
+          : err && /^http/.test(err.message || "")
+          ? ("O ERP respondeu com erro (" + err.message.slice(4) + ") ao pedir os produtos.")
+          : err && err.message === "formato inesperado"
+          ? "O ERP respondeu, mas a lista de produtos veio num formato que o app não entende."
+          : "Não consegui falar com o ERP nesse endereço. Confira: PC ligado, servidor do ERP rodando, celular na mesma rede e endereço com a porta certa.";
+        renderStatus();
+        return false;
+      });
+    return syncPromise;
+  }
+
+  /* Envia lançamentos ao ERP. Só marca enviado quando o ERP confirma.
+     Uma fila só: nunca manda o mesmo lançamento duas vezes ao mesmo tempo. */
+  function sendToErp(list){
+    list = list.filter(function(e){ return !e.sent; });
+    if(!erpUrl || list.length === 0) return Promise.resolve(true);
+    if(sending && sendPromise)
+      return sendPromise.then(function(){ return sendToErp(list); });
+    sending = true;
+    sendPromise = erpFetch("/api/producao", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        origem: "daggo-producao",
+        lancamentos: list.map(function(e){
+          return {
+            id: e.id, codigo: e.code, produto: e.name,
+            quantidade: e.qty, unidade: e.unit, lote: e.batch,
+            observacao: e.note, leitura: e.source,
+            data: new Date(e.ts).toISOString()
+          };
+        })
+      })
+    }).then(function(res){
+      sending = false; sendPromise = null;
+      if(res.status === 401 || res.status === 403){
+        lockApp("Código de Produção inválido, expirado ou usuário inativo. Informe o código gerado no cadastro de usuários do ERP.");
+        return false;
+      }
+      if(!res.ok) return false;
+      list.forEach(function(e){ e.sent = true; });
+      save(K_ENTRIES, entries);
+      return true;
+    }).catch(function(){ sending = false; sendPromise = null; return false; });
+    return sendPromise;
+  }
+
+  /* Automático de verdade: liga sozinho ao abrir, a cada 30s, ao voltar
+     pra tela e quando a internet volta. Puxa os produtos, manda os
+     pendentes e confere o estoque — sem botão e sem remontar a tela. */
+  function autoSync(force){
+    if(gateOpen) return Promise.resolve(false);
+    if(testMode){ syncStatus = "teste"; renderStatus(); return Promise.resolve(false); }
+    if(!erpUrl){ syncStatus = "sem-erp"; renderStatus(); return Promise.resolve(false); }
+    var now = Date.now();
+    if(autoPromise) return autoPromise;
+    if(!force && now - lastAutoAt < 8000) return Promise.resolve(syncStatus === "ok");
+    lastAutoAt = now;
+    autoPromise = syncProducts().then(function(ok){
+      if(!ok) return false;
+      var pend = pendingEntries();
+      if(pend.length === 0) return true;
+      return sendToErp(pend).then(function(sent){
+        renderChrome(); renderToday(); renderHistory();
+        if(sent) return syncProducts();
+        return true;
+      });
+    }).then(function(ok){ autoPromise = null; return ok; },
+            function(){ autoPromise = null; return false; });
+    return autoPromise;
+  }
+
+  function setTestMode(on){
+    testMode = !!on;
+    save(K_TEST, testMode);
+    launchNotice = null;
+    notFoundCode = null;
+    if(testMode){
+      products = testProducts();
+      entries = testEntries();
+      expandedId = products[0].id;
+      syncStatus = "teste";
+    } else {
+      products = load(K_PRODUCTS, []);
+      entries = load(K_ENTRIES, []);
+      expandedId = null;
+      syncStatus = erpUrl ? "atualizando" : "sem-erp";
+    }
+    renderAll();
+  }
+
+  /* ---------- topo / menu / barra de baixo ---------- */
+  function renderChrome(){
+    var pend = pendingEntries().length;
+    $("btnMenu").innerHTML = I.menu;
+    $("btnHistory").innerHTML = I.history +
+      (pend > 0 ? '<span class="badge">' + pend + '</span>' : '');
+    $("drawerClose").innerHTML = I.x;
+
+    var menu = [
+      { section: "Produção", items: [
+        { tab: "lancar", label: "Lançar produção", icon: I.factory20 },
+        { tab: "historico", label: "Histórico", icon: ico('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>', 20), badge: pend }
+      ]},
+      { section: "Sistema", items: [
+        { tab: "produtos", label: "Produtos do ERP", icon: I.package(20) },
+        { tab: "ajustes", label: "Ligar com o ERP", icon: I.settings22,
+          sub: syncLabel(),
+          dot: (syncStatus === "ok" || testMode) ? "ok" : syncStatus === "erro" ? "err"
+            : syncStatus === "atualizando" ? "wait pulse" : "" }
+      ]}
+    ];
+    $("menuBox").innerHTML = menu.map(function(g){
+      return '<div class="menu-sec"><p>' + esc(g.section) + '</p><div class="menu-items">' +
+        g.items.map(function(it){
+          return '<button type="button" ' +
+            (it.action ? 'data-action="' + it.action + '"' : 'data-goto="' + it.tab + '"') +
+            ' aria-pressed="' + (it.action ? testMode : tab === it.tab) + '"' +
+            (!it.action && tab === it.tab ? ' class="on"' : '') + '>' + it.icon +
+            '<span class="lbl"><span>' + esc(it.label) + '</span>' +
+            (it.sub ? '<span class="sub">' + esc(it.sub) + '</span>' : '') + '</span>' +
+            (it.dot !== undefined ? '<span class="menu-dot ' + it.dot + '" aria-hidden="true"></span>' : '') +
+            (it.badge ? '<span class="menu-badge">' + it.badge + '</span>' : '') + '</button>';
+        }).join("") + '</div></div>';
+    }).join("");
+    Array.prototype.forEach.call($("menuBox").querySelectorAll("[data-goto]"), function(b){
+      b.addEventListener("click", function(){ goTo(b.getAttribute("data-goto")); });
+    });
+
+
+    var today = entries.filter(function(e){ return isToday(e.ts); });
+    var total = today.reduce(function(s, e){ return s + (Number(e.qty) || 0); }, 0);
+    $("factoryIco").innerHTML = I.factory +
+      (pend > 0 ? '<span class="badge">' + pend + '</span>' : '');
+    $("todayLine1").textContent = "Hoje · " + today.length +
+      (today.length === 1 ? " lançamento" : " lançamentos") +
+      (pend > 0 ? " · " + pend + " pendente(s) p/ ERP" : "");
+    $("todayLine2").textContent = fmtQty(total) + " itens";
+    $("btnLaunchBottom").innerHTML = "Lançar" + I.arrow(22);
+  }
+
+  function goTo(next){
+    tab = next;
+    $("drawer").hidden = true;
+    ["lancar", "historico", "produtos", "ajustes"].forEach(function(t){
+      $("view-" + t).classList.toggle("on", t === next);
+    });
+    window.scrollTo({ top: 0 });
+    if(next === "ajustes"){
+      $("erpUrlInput").value = erpUrl || "";
+      var codeInput = $("erpCodeInput"); if (codeInput) codeInput.value = producaoCode || "";
+      if(erpUrl){
+        settingsNotice = "Ligando automaticamente com o ERP…";
+        autoSync(true).then(function(ok){
+          settingsNotice = ok
+            ? "Ligado! Produtos e lançamentos vão sozinhos daqui pra frente."
+            : syncError + " Ele continua tentando sozinho.";
+          renderSettings();
+        });
+      } else {
+        settingsNotice = "Falta só o endereço do ERP, uma única vez. Depois liga sozinho.";
+      }
+    }
+    renderAll();
+  }
+
+  /* ---------- lançar ---------- */
+  function renderTestBanner(){
+    var el = $("testBanner");
+    if (el) el.innerHTML = "";
+  }
+  function renderLaunchNotice(){
+    $("launchNotice").innerHTML = launchNotice
+      ? '<div role="status" class="notice ' + (launchNotice.ok ? "ok" : "err") + '">' +
+        I.check(22) + '<span>' + esc(launchNotice.text) + '</span></div>'
+      : "";
+  }
+  function renderModes(){
+    var modes = [
+      { id: "manual", label: "Manual", icon: I.pen },
+      { id: "codigo", label: "Código", icon: I.keyboard },
+      { id: "escanear", label: "Escanear", icon: I.scan(19) }
+    ];
+    $("modesBox").innerHTML = modes.map(function(m){
+      return '<button type="button" data-mode="' + m.id + '" aria-pressed="' + (mode === m.id) + '"' +
+        (mode === m.id ? ' class="on"' : '') + '>' + m.icon + m.label + '</button>';
+    }).join("");
+    Array.prototype.forEach.call($("modesBox").querySelectorAll("[data-mode]"), function(b){
+      b.addEventListener("click", function(){ setMode(b.getAttribute("data-mode")); });
+    });
+    $("searchBox").hidden = mode === "codigo";
+    $("codeBox").hidden = mode !== "codigo";
+  }
+  function setMode(next){
+    mode = next;
+    renderLaunch();
+    if(next === "codigo") setTimeout(function(){ $("codeInput").focus(); }, 80);
+  }
+  function renderModeExtra(){
+    var html = "";
+    if(mode === "escanear" && !notFoundCode){
+      html = '<div class="card scan-card"><h2>Escanear código de barras</h2>' +
+        '<p>Aponte a câmera para o código da embalagem.</p>' +
+        '<button type="button" class="btn-grad" id="btnOpenCamera">' + I.scan(30) + 'Abrir a câmera</button></div>';
+    }
+    if(notFoundCode){
+      html += '<div class="card notfound"><h2>Código ' + esc(notFoundCode) + ' não achado</h2>' +
+        '<p>Ele ainda não está no ERP. Assim que cadastrar lá, entra aqui sozinho.</p>' +
+        '<button type="button" class="btn-soft" id="btnCloseNotFound">Fechar</button></div>';
+    }
+    $("modeExtra").innerHTML = html;
+    var cam = $("btnOpenCamera");
+    if(cam) cam.addEventListener("click", openScanner);
+    var close = $("btnCloseNotFound");
+    if(close) close.addEventListener("click", function(){ notFoundCode = null; renderLaunch(); });
+  }
+
+  function productCardHtml(p){
+    var expanded = String(expandedId) === String(p.id);
+    var launched = String(justLaunchedId) === String(p.id);
+    var pend = pendingQtyFor(p);
+    var pendHtml = pend > 0 ? ' <span class="pend">· ' + fmtQty(pend) + ' pendente(s)</span>' : '';
+    var stockHtml;
+    if(p.stock !== null && p.stock !== undefined){
+      stockHtml = '<span class="stock' + (p.stock <= 0 ? " neg" : "") + '">Estoque: ' +
+        fmtQty(p.stock) + ' ' + esc(p.unit) + pendHtml + '</span>';
+    } else {
+      stockHtml = '<span class="stock">Produzido: ' + fmtQty(totalProducedFor(p)) + ' ' +
+        esc(p.unit) + pendHtml + '</span>';
+    }
+    var qtyNumber = Number(String(form.qty).replace(",", ".")) || 0;
+    var formHtml = "";
+    if(expanded){
+      formHtml =
+      '<form class="launch-form" data-form="' + esc(p.id) + '">' +
+        '<label class="qty-label" for="quantidade">Quantidade produzida <span>(' + esc(p.unit) + ')</span></label>' +
+        '<div class="qty-row">' +
+          '<button type="button" class="qty-minus" data-step="-1" aria-label="Diminuir quantidade">' + I.minus + '</button>' +
+          '<input class="qty-input" id="quantidade" inputmode="decimal" aria-label="Quantidade produzida" value="' + esc(form.qty) + '" />' +
+          '<button type="button" class="qty-plus" data-step="1" aria-label="Aumentar quantidade">' + I.plus(28) + '</button>' +
+        '</div>' +
+        '<div class="quick">' +
+          [12, 24, 50, 100].map(function(a){
+            return '<button type="button" data-add="' + a + '">+' + a + '</button>';
+          }).join("") +
+        '</div>' +
+        '<div class="fields">' +
+          '<div><label for="lote">Lote (opcional)</label>' +
+          '<input id="lote" placeholder="Ex.: L2027-01" autocomplete="off" value="' + esc(form.batch) + '" /></div>' +
+          '<div><label for="observacao">Observação (opcional)</label>' +
+          '<input id="observacao" placeholder="Ex.: turno da manhã" autocomplete="off" value="' + esc(form.note) + '" /></div>' +
+        '</div>' +
+        '<button type="submit" class="btn-grad btn-launch' + (launched ? " done" : "") + '" id="btnDoLaunch"' +
+          (busy || qtyNumber <= 0 ? " disabled" : "") + '>' +
+          (launched ? I.check(26) + "Lançado!"
+                    : "Lançar " + (qtyNumber > 0 ? fmtQty(qtyNumber) + " " : "") + esc(p.unit) + I.arrow(24)) +
+        '</button>' +
+      '</form>';
+    }
+    return '<li class="prod-card' + (launched ? " launched" : expanded ? " open" : "") +
+      '" id="produto-' + esc(p.id) + '">' +
+      '<div class="prod-row">' +
+        '<button type="button" class="prod-main" data-toggle="' + esc(p.id) + '" aria-expanded="' + expanded + '"' +
+          ' aria-label="' + (expanded ? "Fechar " : "Lançar produção de ") + esc(p.name) + '">' +
+          '<span class="flask" aria-hidden="true">' + I.flask + '</span>' +
+          '<span class="prod-info">' +
+            '<span class="name">' + esc(p.name) + '</span>' +
+            '<span class="code">' + esc(p.code) + '</span>' +
+            stockHtml +
+          '</span>' +
+          (p.price !== null && p.price !== undefined
+            ? '<span class="prod-price">' + fmtMoney(p.price) + '</span>' : '') +
+        '</button>' +
+        '<button type="button" class="plus-btn' + (launched ? " done" : expanded ? " rot" : "") + '"' +
+          ' data-toggle="' + esc(p.id) + '" aria-expanded="' + expanded + '"' +
+          ' aria-label="Quantidade de ' + esc(p.name) + '">' +
+          (launched ? I.check(30) : I.plus(30)) + '</button>' +
+      '</div>' + formHtml + '</li>';
+  }
+
+  function bindProductCards(box){
+    Array.prototype.forEach.call(box.querySelectorAll("[data-toggle]"), function(b){
+      b.addEventListener("click", function(){
+        var id = b.getAttribute("data-toggle");
+        if(String(expandedId) === String(id)){ expandedId = null; deferredListRender = false; renderLaunch(); }
+        else {
+          var p = products.filter(function(x){ return String(x.id) === String(id); })[0];
+          if(p) openProduct(p, "manual");
+        }
+      });
+    });
+    var formEl = box.querySelector("[data-form]");
+    if(!formEl) return;
+    var product = products.filter(function(x){
+      return String(x.id) === formEl.getAttribute("data-form");
+    })[0];
+    var qtyInput = formEl.querySelector(".qty-input");
+    function qtyNum(){ return Number(String(form.qty).replace(",", ".")) || 0; }
+    function refreshLaunchBtn(){
+      var btn = $("btnDoLaunch");
+      if(!btn || !product) return;
+      var n = qtyNum();
+      if(String(justLaunchedId) === String(product.id)) return;
+      btn.disabled = busy || n <= 0;
+      btn.innerHTML = "Lançar " + (n > 0 ? fmtQty(n) + " " : "") + esc(product.unit) + I.arrow(24);
+    }
+    qtyInput.addEventListener("input", function(){ form.qty = qtyInput.value; refreshLaunchBtn(); });
+    formEl.querySelector("#lote").addEventListener("input", function(){ form.batch = this.value; });
+    formEl.querySelector("#observacao").addEventListener("input", function(){ form.note = this.value; });
+    Array.prototype.forEach.call(formEl.querySelectorAll("[data-step]"), function(b){
+      b.addEventListener("click", function(){
+        form.qty = String(Math.max(0, qtyNum() + Number(b.getAttribute("data-step"))));
+        qtyInput.value = form.qty; refreshLaunchBtn();
+      });
+    });
+    Array.prototype.forEach.call(formEl.querySelectorAll("[data-add]"), function(b){
+      b.addEventListener("click", function(){
+        form.qty = String(qtyNum() + Number(b.getAttribute("data-add")));
+        qtyInput.value = form.qty; refreshLaunchBtn(); vibrate(15);
+      });
+    });
+    formEl.addEventListener("submit", function(ev){
+      ev.preventDefault();
+      if(product) launchSelection(product, qtyNum());
+    });
+  }
+
+  function renderManual(force){
+    if(mode !== "manual"){ $("manualBox").innerHTML = ""; lastProductsSig = ""; return; }
+    var filtered = filterProducts($("searchInput").value);
+    var sig = JSON.stringify([filtered, expandedId, justLaunchedId, !!erpUrl,
+      entries.length, pendingEntries().length]);
+    if(!force && sig === lastProductsSig) return;
+    lastProductsSig = sig;
+    var html =
+      '<div class="sec-head"><span class="grid-ico">' + I.grid + '</span>' +
+      '<h2>Produtos</h2><span class="count">' + products.length +
+      (products.length === 1 ? " produto" : " produtos") + '</span></div>';
+    if(filtered.length === 0){
+      html += '<div class="card empty">' + I.package(40).replace("<svg", '<svg class="pkg"') +
+        '<p class="big">' + (products.length === 0
+          ? (syncStatus === "atualizando" ? "Buscando os produtos no ERP…" : "Nenhum produto ainda.")
+          : "Nenhum produto com essa busca.") + '</p>' +
+        '<p>' + (products.length === 0
+          ? (erpUrl
+            ? (syncStatus === "ok" ? "Cadastre no ERP que eles aparecem aqui sozinhos."
+                                   : "Assim que o ERP responder, eles aparecem aqui sozinhos.")
+            : "Abra o menu e toque em Ligar com o ERP.")
+          : "Confira o nome ou o código.") + '</p></div>';
+    } else {
+      html += '<ul class="prod-list" aria-label="Produtos cadastrados">' +
+        filtered.map(productCardHtml).join("") + '</ul>';
+    }
+    $("manualBox").innerHTML = html;
+    bindProductCards($("manualBox"));
+  }
+
+  function entryHtml(e, withDelete){
+    var srcLabel = e.source === "camera" ? "câmera" : e.source === "leitor" ? "leitor"
+      : e.source === "manual" ? "manual" : "digitado";
+    return '<li class="entry"><div class="info">' +
+      '<p class="name">' + esc(e.name) + '</p>' +
+      '<p class="meta">' + fmtTime(e.ts) + ' · código ' + esc(e.code) +
+        (e.batch ? ' · lote ' + esc(e.batch) : '') + ' · ' + srcLabel + '</p></div>' +
+      '<div class="right"><p class="qty">' + fmtQty(e.qty) + ' <small>' + esc(e.unit) + '</small></p>' +
+      '<p class="st' + (e.sent ? " sent" : "") + '">' + (e.test ? "Teste ✓" : e.sent ? "No ERP ✓" : "Pendente") + '</p></div>' +
+      (withDelete
+        ? (String(confirmDeleteId) === String(e.id)
+          ? '<button type="button" class="del-confirm" data-del-confirm="' + esc(e.id) + '">Apagar?</button>'
+          : '<button type="button" class="del-btn" data-del="' + esc(e.id) + '" aria-label="Apagar lançamento de ' + esc(e.name) + '">' + I.trash + '</button>')
+        : '') +
+      '</li>';
+  }
+
+  function renderToday(){
+    var today = entries.filter(function(e){ return isToday(e.ts); });
+    $("todayBox").innerHTML = today.length === 0 ? "" :
+      '<div class="today"><h2>Lançado hoje</h2><ul class="entry-list">' +
+      today.slice(0, 8).map(function(e){ return entryHtml(e, false); }).join("") +
+      '</ul></div>';
+  }
+
+  function renderLaunch(){
+    renderTestBanner();
+    renderLaunchNotice();
+    renderModes();
+    renderModeExtra();
+    renderManual(true);
+    renderToday();
+  }
+
+  function openProduct(product, from){
+    source = from;
+    mode = "manual";
+    $("searchInput").value = "";
+    expandedId = product.id;
+    form = { qty: "1", batch: "", note: "" };
+    renderLaunch();
+    requestAnimationFrame(function(){
+      var el = document.getElementById("produto-" + product.id);
+      if(el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  }
+
+  function lookup(rawCode, from){
+    var trimmed = String(rawCode || "").trim();
+    if(!trimmed){
+      launchNotice = { ok: false, text: "Digite ou escaneie um código primeiro." };
+      renderLaunchNotice();
+      return;
+    }
+    var found = findByCode(trimmed);
+    source = from;
+    if(found){
+      notFoundCode = null;
+      launchNotice = null;
+      openProduct(found, from);
+      vibrate(60);
+    } else {
+      expandedId = null;
+      notFoundCode = trimmed;
+      renderLaunch();
+      vibrate([60, 40, 60]);
+    }
+  }
+
+  function launchSelection(product, qty){
+    if(busy || qty <= 0) return;
+    busy = true;
+    var entry = {
+      id: newId(), productId: product.id, code: product.code, name: product.name,
+      unit: product.unit, qty: qty, batch: form.batch.trim(), note: form.note.trim(),
+      source: source, ts: Date.now(), sent: testMode, test: testMode
+    };
+    if(testMode && product.stock !== null && product.stock !== undefined) product.stock += qty;
+    entries.unshift(entry);
+    save(K_ENTRIES, entries);
+    /* Mostra na hora, sem esperar o ERP responder. */
+    justLaunchedId = product.id;
+    launchNotice = { ok: true, text: "Lançado: " + fmtQty(qty) + " " + product.unit +
+      " de " + product.name + (testMode ? ". Só no teste — não foi pro ERP."
+        : erpUrl ? ". Enviando ao ERP…" : ". Guardado aqui.") };
+    $("codeInput").value = "";
+    vibrate([60, 40, 60]);
+    renderAll();
+    setTimeout(function(){
+      busy = false;
+      justLaunchedId = null;
+      if(String(expandedId) === String(product.id)) expandedId = null;
+      deferredListRender = false;
+      form = { qty: "1", batch: "", note: "" };
+      renderAll();
+    }, 1400);
+    if(testMode || !erpUrl) return;
+    sendToErp([entry]).then(function(sent){
+      launchNotice = { ok: sent, text: sent
+        ? "Lançado e no ERP: " + fmtQty(qty) + " " + product.unit + " de " + product.name + "."
+        : "Lançado: " + fmtQty(qty) + " " + product.unit + " de " + product.name +
+          ". O ERP não respondeu — vai sozinho quando ele voltar." };
+      renderLaunchNotice(); renderChrome(); renderToday(); renderHistory();
+      if(sent) syncProducts();
+    });
+  }
+
+  /* ---------- histórico ---------- */
+  function renderHistory(){
+    var pend = pendingEntries();
+    $("historySub").textContent = testMode
+      ? entries.length + " lançamento(s) de exemplo — nada foi pro ERP"
+      : entries.length + " lançamento(s)" +
+      (pend.length ? " · " + pend.length + " pendente(s) — vão sozinhos quando o ERP voltar" : " · tudo no ERP");
+    $("btnExport").innerHTML = I.download + "Exportar CSV";
+    $("btnExport").disabled = entries.length === 0;
+    $("historyNotice").innerHTML = historyNotice
+      ? '<p role="status" class="notice-plain">' + esc(historyNotice) + '</p>' : "";
+    if(entries.length === 0){
+      $("historyBox").innerHTML = '<div class="empty-center">' + I.clipboard +
+        '<p class="big">Nenhuma produção lançada ainda.</p>' +
+        '<p>Lance na tela inicial, pelo + do produto.</p></div>';
+      return;
+    }
+    var groups = [], seen = {};
+    entries.forEach(function(e){
+      var day = fmtDay(e.ts);
+      if(!seen[day]){ seen[day] = []; groups.push({ day: day, list: seen[day] }); }
+      seen[day].push(e);
+    });
+    $("historyBox").innerHTML = groups.map(function(g){
+      var total = g.list.reduce(function(s, e){ return s + (Number(e.qty) || 0); }, 0);
+      return '<div class="day-head"><h2>' + esc(g.day) +
+        ' <span>· ' + fmtQty(total) + ' itens</span></h2>' +
+        '<ul class="entry-list">' +
+        g.list.map(function(e){ return entryHtml(e, true); }).join("") +
+        '</ul></div>';
+    }).join("");
+    Array.prototype.forEach.call($("historyBox").querySelectorAll("[data-del]"), function(b){
+      b.addEventListener("click", function(){
+        confirmDeleteId = b.getAttribute("data-del");
+        renderHistory();
+      });
+    });
+    Array.prototype.forEach.call($("historyBox").querySelectorAll("[data-del-confirm]"), function(b){
+      b.addEventListener("click", function(){
+        entries = entries.filter(function(e){ return String(e.id) !== b.getAttribute("data-del-confirm"); });
+        confirmDeleteId = null;
+        save(K_ENTRIES, entries);
+        renderAll();
+      });
+    });
+  }
+
+  /* ---------- produtos (aba) ---------- */
+  function renderProductsTab(){
+    $("productsSub").textContent = testMode
+      ? products.length + " produto(s) de exemplo do modo teste"
+      : products.length + " produto(s) do ERP";
+    var filtered = filterProducts($("prodSearchInput").value);
+    if(filtered.length === 0){
+      $("productsBox").innerHTML = '<div class="empty-center">' + I.package(44) +
+        '<p class="big">' + (products.length === 0
+          ? "Nenhum produto ainda." : "Nenhum produto com essa busca.") + '</p>' +
+        '<p>' + (products.length === 0
+          ? (erpUrl ? "Assim que o ERP responder, a lista entra sozinha."
+                    : "Abra o menu e toque em Ligar com o ERP.")
+          : "Confira o nome ou o código.") + '</p></div>';
+      return;
+    }
+    $("productsBox").innerHTML = '<ul class="prod-list" aria-label="Produtos do ERP" style="margin-top:16px">' +
+      filtered.map(function(p){
+        var pend = pendingQtyFor(p);
+        return '<li class="prod-card"><div class="prod-row">' +
+          '<span class="flask" aria-hidden="true">' + I.flask + '</span>' +
+          '<div class="prod-info">' +
+            '<span class="name">' + esc(p.name) + '</span>' +
+            '<span class="code">' + esc(p.code) +
+              (p.barcode ? ' · Barras ' + esc(p.barcode) : '') + '</span>' +
+            '<span class="stock">' +
+              (p.stock !== null && p.stock !== undefined
+                ? "Estoque: " + fmtQty(p.stock) + " " + esc(p.unit) + " · " : "") +
+              "Produzido: " + fmtQty(totalProducedFor(p)) + " " + esc(p.unit) +
+              (pend > 0 ? ' <span class="pend">· ' + fmtQty(pend) + ' pendente(s)</span>' : '') +
+            '</span></div>' +
+          (p.price !== null && p.price !== undefined
+            ? '<span class="prod-price">' + fmtMoney(p.price) + '</span>' : '') +
+          '</div></li>';
+      }).join("") + '</ul>';
+  }
+
+  /* ---------- ajustes ---------- */
+  function renderSettings(){
+    var pend = pendingEntries().length;
+    $("erpHint").textContent = testMode
+      ? "Ao ligar, o modo teste desliga sozinho e entram os produtos reais do ERP."
+      : !producaoCode
+      ? "Informe o código de acesso de Produção gerado no cadastro de usuários do ERP."
+      : pend
+      ? pend + " lançamento(s) pendente(s) — vão sozinhos assim que ligar."
+      : "É o mesmo endereço que o PDV usa para falar com o PC.";
+    $("settingsNotice").innerHTML = settingsNotice
+      ? '<p role="status" class="notice-plain" style="background:var(--surface-2);margin-top:12px">' +
+        esc(settingsNotice) + '</p>' : "";
+    var st = statusLineHtml("Ainda não ligado", "");
+    var el = $("settingsStatus");
+    el.className = "connect-status" + (st.cls ? " " + st.cls : "");
+    el.innerHTML = st.html;
+    var btn = $("btnConnect");
+    btn.innerHTML = syncStatus === "atualizando"
+      ? I.refresh(true) + "Ligando com o ERP…"
+      : testMode ? I.send + "Ligar com o ERP (sai do teste)"
+      : syncStatus === "ok" ? I.check(24) + "Ligado com o ERP"
+      : I.send + "Ligar com o ERP";
+    btn.disabled = syncStatus === "atualizando";
+  }
+
+  function renderStatus(){
+    renderChrome();
+    if(tab === "ajustes") renderSettings();
+  }
+  function renderAll(){
+    renderChrome();
+    renderLaunch();
+    renderHistory();
+    renderProductsTab();
+    renderSettings();
+  }
+
+  /* ---------- scanner tela cheia ---------- */
+  var stream = null, scanTimer = null, scanDone = false;
+  function openScanner(){
+    scanDone = false;
+    $("scannerError").hidden = true;
+    $("photoError").hidden = true;
+    $("scanner").hidden = false;
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      $("scannerError").textContent =
+        "Não consegui abrir a câmera. Permita o uso da câmera para este app, ou tire uma foto do código abaixo.";
+      $("scannerError").hidden = false;
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
+      .then(function(s){
+        stream = s;
+        var v = $("scanVideo");
+        v.srcObject = s;
+        v.play();
+        if(!("BarcodeDetector" in window)){
+          $("scannerError").textContent =
+            "A câmera abriu, mas este aparelho não lê o código sozinho. Tire uma foto do código abaixo ou digite o código.";
+          $("scannerError").hidden = false;
+          return;
+        }
+        var detector = new BarcodeDetector({
+          formats: ["ean_13", "ean_8", "code_128", "code_39", "upc_a", "upc_e", "itf"]
+        });
+        scanTimer = setInterval(function(){
+          detector.detect(v).then(function(codes){
+            if(codes && codes.length && !scanDone){
+              scanDone = true;
+              vibrate(80);
+              closeScanner();
+              $("codeInput").value = codes[0].rawValue;
+              lookup(codes[0].rawValue, "camera");
+            }
+          }).catch(function(){});
+        }, 350);
+      })
+      .catch(function(){
+        $("scannerError").textContent =
+          "Não consegui abrir a câmera. Permita o uso da câmera para este app, ou tire uma foto do código abaixo.";
+        $("scannerError").hidden = false;
+      });
+  }
+  function closeScanner(){
+    if(scanTimer){ clearInterval(scanTimer); scanTimer = null; }
+    if(stream){ stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
+    $("scanVideo").srcObject = null;
+    $("scanner").hidden = true;
+  }
+
+  /* ---------- eventos ---------- */
+  $("searchIco").innerHTML = I.search;
+  $("codeIco").innerHTML = I.search;
+  $("prodSearchIco").innerHTML = I.search;
+  $("btnScanMini").innerHTML = I.scan(26);
+  $("btnScanCode").innerHTML = I.scan(26);
+  $("scannerTitle").innerHTML = I.barcode + "Aponte para o código de barras";
+  $("scannerClose").innerHTML = I.xBig;
+  $("photoBtn").insertAdjacentHTML("afterbegin", I.camera + "Tirar foto do código");
+
+  $("btnMenu").addEventListener("click", function(){
+    $("drawer").hidden = false; renderChrome(); autoSync(false);
+  });
+  $("drawerScrim").addEventListener("click", function(){ $("drawer").hidden = true; });
+  $("drawerClose").addEventListener("click", function(){ $("drawer").hidden = true; });
+  $("btnHistory").addEventListener("click", function(){ goTo("historico"); });
+  $("searchInput").addEventListener("input", function(){ renderManual(true); });
+  $("prodSearchInput").addEventListener("input", renderProductsTab);
+  $("btnScanMini").addEventListener("click", function(){ setMode("escanear"); openScanner(); });
+  $("btnScanCode").addEventListener("click", openScanner);
+  $("codeBox").addEventListener("submit", function(ev){
+    ev.preventDefault();
+    lookup($("codeInput").value, "digitado");
+  });
+  $("scannerClose").addEventListener("click", closeScanner);
+  $("scannerType").addEventListener("click", function(){
+    closeScanner();
+    setMode("codigo");
+  });
+  $("photoInput").addEventListener("change", function(){
+    var file = this.files && this.files[0];
+    this.value = "";
+    if(!file) return;
+    if(!("BarcodeDetector" in window)){
+      $("photoError").textContent =
+        "Este aparelho não lê código pela foto aqui. Digite o código no botão abaixo.";
+      $("photoError").hidden = false;
+      return;
+    }
+    createImageBitmap(file).then(function(bitmap){
+      return new BarcodeDetector({
+        formats: ["ean_13", "ean_8", "code_128", "code_39", "upc_a", "upc_e", "itf"]
+      }).detect(bitmap);
+    }).then(function(codes){
+      if(codes && codes.length && !scanDone){
+        scanDone = true;
+        closeScanner();
+        $("codeInput").value = codes[0].rawValue;
+        lookup(codes[0].rawValue, "camera");
+      } else {
+        $("photoError").textContent = "Não li o código nessa foto. Chegue mais perto e tente de novo.";
+        $("photoError").hidden = false;
+      }
+    }).catch(function(){
+      $("photoError").textContent = "Não li o código nessa foto. Chegue mais perto e tente de novo.";
+      $("photoError").hidden = false;
+    });
+  });
+
+  $("btnLaunchBottom").addEventListener("click", function(){
+    if(tab !== "lancar") goTo("lancar");
+    if(mode !== "manual") setMode("manual");
+    var target = expandedId ? document.getElementById("produto-" + expandedId) : $("manualBox");
+    if(target) target.scrollIntoView({ behavior: "smooth", block: expandedId ? "center" : "start" });
+  });
+
+  function normalizeUrl(raw){
+    var u = String(raw || "").trim().replace(/\/+$/, "");
+    if(u && !/^https?:\/\//i.test(u)) u = "http://" + u;
+    u = u.replace(/\/api(\/(produtos|producao|producao\/acesso))?$/i, "");
+    return u;
+  }
+
+  /* ---------- acesso por código de Produção ---------- */
+  function validateProductionCode(url, code){
+    var ctrl = ("AbortController" in window) ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 10000) : null;
+    var opts = { method: "GET", headers: { "x-producao-token": code } };
+    if(ctrl) opts.signal = ctrl.signal;
+    return fetch(url + "/api/producao/acesso", opts).then(function(res){
+      if(timer) clearTimeout(timer);
+      if(res.ok) return res.json().catch(function(){ return { ok: true }; });
+      if(res.status === 401 || res.status === 403) throw new Error("invalid");
+      throw new Error("http" + res.status);
+    }, function(){
+      if(timer) clearTimeout(timer);
+      throw new Error("network");
+    });
+  }
+  function gateMessage(err){
+    var m = err && err.message;
+    if(m === "invalid") return "Código de Produção inválido ou usuário inativo. Confira o código gerado no cadastro de usuários do ERP.";
+    if(m === "network") return "Não consegui falar com o ERP nesse endereço. Confira: PC ligado, servidor do ERP rodando, celular na mesma rede e endereço com a porta certa.";
+    if(m && /^http/.test(m)) return "O ERP respondeu com erro (" + m.slice(4) + ") ao conferir o código.";
+    return "Não consegui conferir o código agora. Tente de novo.";
+  }
+  function lockApp(message){
+    gateOpen = true;
+    producaoCode = "";
+    save(K_CODE, "");
+    try{ closeScanner(); }catch(e){}
+    var drawer = $("drawer"); if(drawer) drawer.hidden = true;
+    var gu = $("gateUrlInput"); if(gu) gu.value = erpUrl || "";
+    var gc = $("gateCodeInput"); if(gc) gc.value = "";
+    var gn = $("gateNotice");
+    if(gn){ gn.textContent = message || ""; gn.className = "gate-notice"; }
+    var gate = $("accessGate"); if(gate) gate.hidden = false;
+  }
+  function unlockApp(){
+    gateOpen = false;
+    var gate = $("accessGate"); if(gate) gate.hidden = true;
+    var gc = $("gateCodeInput"); if(gc) gc.value = "";
+    var gn = $("gateNotice"); if(gn){ gn.textContent = ""; gn.className = "gate-notice"; }
+  }
+  $("gateLogo").innerHTML = I.factory;
+  $("gateForm").addEventListener("submit", function(ev){
+    ev.preventDefault();
+    var url = normalizeUrl($("gateUrlInput").value);
+    var code = String($("gateCodeInput").value || "").trim().toUpperCase();
+    var notice = $("gateNotice");
+    function fail(msg){ notice.textContent = msg; notice.className = "gate-notice"; }
+    if(!url){ fail("Escreva o endereço do ERP, ex.: 192.168.0.126:3109"); return; }
+    try{ new URL(url); }catch(e){ fail("Esse endereço não parece certo. Confira e tente de novo."); return; }
+    if(!code){ fail("Informe o código de acesso de Produção."); return; }
+    var btn = $("gateBtn");
+    btn.disabled = true; btn.textContent = "Conferindo código…";
+    notice.textContent = "Falando com o ERP…"; notice.className = "gate-notice";
+    validateProductionCode(url, code).then(function(){
+      erpUrl = url; producaoCode = code;
+      save(K_URL, erpUrl); save(K_CODE, producaoCode);
+      unlockApp();
+      syncStatus = "atualizando";
+      renderAll();
+      goTo("lancar");
+      autoSync(true);
+    }).catch(function(err){
+      fail(gateMessage(err));
+    }).then(function(){
+      btn.disabled = false; btn.textContent = "Entrar";
+    });
+  });
+
+  $("erpForm").addEventListener("submit", function(ev){
+    ev.preventDefault();
+    var url = normalizeUrl($("erpUrlInput").value);
+    var code = String($("erpCodeInput").value || "").trim().toUpperCase();
+    if(!url){
+      settingsNotice = "Sem endereço não tem como ligar. Escreva o endereço do ERP, ex.: 192.168.0.126:3109";
+      renderSettings();
+      return;
+    }
+    try{ new URL(url); }catch(e){
+      settingsNotice = "Esse endereço não parece certo. Confira e tente de novo.";
+      renderSettings();
+      return;
+    }
+    if(!code){
+      settingsNotice = "Informe o código de acesso de Produção gerado no cadastro de usuários do ERP.";
+      renderSettings();
+      return;
+    }
+    var wasTest = testMode;
+    syncStatus = "atualizando";
+    settingsNotice = "Conferindo o código com o ERP…";
+    renderAll();
+    validateProductionCode(url, code).then(function(){
+      if(wasTest) setTestMode(false);
+      erpUrl = url; producaoCode = code;
+      save(K_URL, erpUrl); save(K_CODE, producaoCode);
+      settingsNotice = "Ligando com o ERP em " + erpUrl + "…";
+      renderAll();
+      return autoSync(true);
+    }).then(function(ok){
+      if(ok === undefined) return; /* validação falhou e já mostrou aviso */
+      settingsNotice = ok
+        ? "Ligado! Daqui pra frente é automático: produtos entram e lançamentos vão sozinhos."
+        : syncError + " O endereço e o código ficaram salvos e ele continua tentando sozinho.";
+      renderSettings();
+      if(ok) setTimeout(function(){ goTo("lancar"); }, 1200);
+    }).catch(function(err){
+      if(!gateOpen) syncStatus = erpUrl ? "erro" : "sem-erp";
+      settingsNotice = gateMessage(err);
+      renderSettings();
+    });
+  });
+
+  $("btnLogout").addEventListener("click", function(){
+    lockApp("Você saiu. Informe o código de Produção para entrar de novo.");
+  });
+
+  function download(name, content, type){
+    var blob = new Blob([content], { type: type });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 400);
+  }
+  $("btnExport").addEventListener("click", function(){
+    if(testMode){
+      historyNotice = "No modo teste não exporta — são lançamentos de exemplo.";
+      renderHistory();
+      return;
+    }
+    if(entries.length === 0) return;
+    var lines = entries.map(function(e){
+      return [new Date(e.ts).toLocaleDateString("pt-BR"), fmtTime(e.ts), e.code,
+        String(e.name).replace(/;/g, ","), String(e.qty).replace(".", ","),
+        e.unit, e.batch || "", e.source, e.sent ? "enviado" : "pendente"].join(";");
+    });
+    download("producao-daggo.csv",
+      "\uFEFF" + ["data;hora;codigo;produto;quantidade;unidade;lote;leitura;status"]
+        .concat(lines).join("\n"),
+      "text/csv;charset=utf-8");
+  });
+  $("btnDownload").addEventListener("click", function(){
+    download("daggo-producao.html",
+      "<!doctype html>\n" + document.documentElement.outerHTML,
+      "text/html;charset=utf-8");
+    settingsNotice = "HTML baixado — manda esse arquivo para o Claude gerar o instalador.";
+    renderSettings();
+  });
+
+  /* ---------- início: pede o código de Produção e abre atualizando sozinho ---------- */
+  if(gateOpen){
+    renderAll();
+    lockApp("");
+  } else {
+    renderAll();
+    autoSync(true);
+  }
+  setInterval(function(){ autoSync(false); }, 30000);
+  document.addEventListener("visibilitychange", function(){
+    if(document.visibilityState === "visible") autoSync(false);
+  });
+  window.addEventListener("focus", function(){ autoSync(false); });
+  window.addEventListener("online", function(){ autoSync(true); });
+})();
+</script>
+</body>
+</html>
