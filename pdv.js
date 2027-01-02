@@ -1011,9 +1011,13 @@
   function productImageUrl(image) {
     const raw = String(image || '').trim();
     if (!raw) return '';
-    if (!/^(https?:|data:|blob:)/i.test(raw) && window.DAGGO_APK && window.DAGGO_SERVER) {
+    // Se tem protocolo http/https/data:blob, usa como está
+    if (/^(https?:|data:|blob:)/i.test(raw)) return raw;
+    // Tenta usar o servidor configurado (se existir)
+    if (window.DAGGO_SERVER) {
       return String(window.DAGGO_SERVER).replace(/\/+$/, '') + '/' + raw.replace(/^\/+/, '');
     }
+    // Fallback: caminho relativo (funciona se servidor rodar depois)
     return raw;
   }
 
