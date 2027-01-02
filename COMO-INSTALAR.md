@@ -15,10 +15,10 @@ O Daggo é um **PWA** (aplicativo web instalável): o **PC** roda o servidor, gu
 1. Dê dois cliques em **`Iniciar Daggo ERP (PC).bat`** na pasta do projeto.
 2. Ele abre a janela preta **“Daggo Servidor”** e o ERP no Edge/Chrome em modo app. **Não feche a janela do servidor** (pode minimizar).
 3. Na primeira vez o Windows pode pedir liberação do firewall: marque **Rede privada** e clique em **Permitir acesso**.
-4. Se o celular não conseguir abrir a página, execute **`Liberar acesso no celular.bat`** e aceite o pedido de administrador (ele libera a porta TCP 3000 apenas para a rede local).
+4. Se o celular não conseguir abrir a página, execute **`Liberar acesso no celular.bat`** e aceite o pedido de administrador (ele libera a porta TCP 3109 apenas para a rede local).
 5. O endereço para o celular aparece na janela do servidor, por exemplo:
-   - PDV: `http://192.168.0.126:3000/pdv.html`
-   - Entregador: `http://192.168.0.126:3000/entregador.html`
+   - PDV: `http://192.168.0.126:3109/pdv.html`
+   - Entregador: `http://192.168.0.126:3109/entregador.html`
 
 > O IP pode mudar quando o roteador reinicia. Confira sempre na janela do servidor ou rode `ipconfig` no PC. Para não mudar, reserve um IP fixo para o PC no roteador.
 
@@ -28,8 +28,8 @@ O Daggo é um **PWA** (aplicativo web instalável): o **PC** roda o servidor, gu
 
 Com o servidor ligado, abra no **Edge** ou **Chrome** cada endereço que quiser instalar:
 
-- ERP: `http://localhost:3000/erp.html`
-- PDV: `http://localhost:3000/pdv.html`
+- ERP: `http://localhost:3109/erp.html`
+- PDV: `http://localhost:3109/pdv.html`
 
 **No Edge:** clique no ícone de instalar na barra de endereço (monitor com seta) ou no menu `...` → **Apps** → **Instalar este site como aplicativo**.
 **No Chrome:** menu `⋮` → **Salvar e compartilhar** → **Instalar página como app** (ou o ícone de instalar na barra de endereço).
@@ -42,7 +42,7 @@ Cada um vira um app separado com ícone próprio (laranja). Você pode fixar na 
 
 1. No PC, rode **`Iniciar Daggo ERP (PC).bat`** e deixe o servidor aberto.
 2. No celular, conecte-se ao **mesmo Wi-Fi** e abra no navegador:
-   **`http://192.168.0.126:3000/pdv.html`** (use o IP mostrado na janela do servidor).
+   **`http://192.168.0.126:3109/pdv.html`** (use o IP mostrado na janela do servidor).
 3. Adicione à tela inicial:
    - **Android (Chrome):** menu `⋮` → **Adicionar à tela inicial** (em endereço HTTPS aparece **Instalar app**).
    - **iPhone (Safari):** botão **Compartilhar** → **Adicionar à Tela de Início**.
@@ -63,7 +63,7 @@ No PC, no ERP, abra **Pessoas → Equipe**:
 
 1. No PC, abra o ERP em **Vendas → Entregas**: o endereço da fábrica vem de **Configurações → Configurações gerais → Endereço da fábrica** e é o ponto de partida de todas as rotas.
 2. Cadastre os entregadores em **Pessoas → Equipe → Entregador** e copie o código de cada um. Se não quiser usar códigos individuais, defina um código geral em **Configurações gerais** ou `DELIVERY_DRIVER_TOKEN` no `.env` (o campo do ERP tem prioridade). Enquanto nenhum entregador estiver cadastrado e nenhum código geral existir, o app aceita o `VIDEOS_ADMIN_TOKEN` para a primeira configuração.
-3. No celular do entregador, abra `http://IP-DO-PC:3000/entregador.html` e adicione à tela inicial (mesmos passos do PDV). O app instalado chama-se **Daggo Entregas**.
+3. No celular do entregador, abra `http://IP-DO-PC:3109/entregador.html` e adicione à tela inicial (mesmos passos do PDV). O app instalado chama-se **Daggo Entregas**.
 4. Na tela de login, digite o código do entregador. O app carrega as entregas ativas do ERP com cliente, telefone, endereço, venda, nota fiscal/comprovante e observações.
 5. Em **Rota**, marque os clientes que serão atendidos e toque em **Calcular melhor rota**: o app mostra o mapa, a ordem otimizada das paradas, a distância e o tempo estimado entre cada ponto. Toque em **Iniciar rota** para colocar as entregas selecionadas em **Em rota**.
 6. Em **Entregas** (ou nos cartões da rota), abra **Detalhes** para ligar, chamar no WhatsApp, copiar o endereço, ver a rota individual até o cliente e abrir a **nota fiscal / comprovante** (com opção de imprimir ou salvar em PDF).
@@ -77,8 +77,8 @@ Pela rede local com `http://192.168.x.x` o celular cria um **atalho** na tela in
 
 Opções para ter HTTPS no celular:
 
-- **Tailscale (recomendado, privado):** instale o Tailscale no PC e no celular com a mesma conta; no PC execute `tailscale serve --bg 3000`; abra no celular o endereço `https://NOME-DO-PC.SUA-REDE.ts.net/pdv.html` e instale o app. Funciona também fora de casa, desde que o PC esteja ligado e com Tailscale ativo.
-- **Cloudflare Tunnel:** no PC execute `cloudflared tunnel --url http://localhost:3000` e use o endereço `https://...trycloudflare.com/pdv.html` no celular. O endereço é público enquanto o túnel estiver rodando; use apenas se isso for aceitável.
+- **Tailscale (recomendado, privado):** instale o Tailscale no PC e no celular com a mesma conta; no PC execute `tailscale serve --bg 3109`; abra no celular o endereço `https://NOME-DO-PC.SUA-REDE.ts.net/pdv.html` e instale o app. Funciona também fora de casa, desde que o PC esteja ligado e com Tailscale ativo.
+- **Cloudflare Tunnel:** no PC execute `cloudflared tunnel --url http://localhost:3109` e use o endereço `https://...trycloudflare.com/pdv.html` no celular. O endereço é público enquanto o túnel estiver rodando; use apenas se isso for aceitável.
 
 ## 5. Uso diário
 
@@ -109,7 +109,7 @@ Opções para ter HTTPS no celular:
 ## Arquivos usados na instalação
 
 - `Iniciar Daggo ERP (PC).bat` — liga o servidor e abre o ERP em modo app.
-- `Liberar acesso no celular.bat` — cria a regra de firewall para a porta 3000 na rede local (pede administrador).
+- `Liberar acesso no celular.bat` — cria a regra de firewall para a porta 3109 na rede local (pede administrador).
 - `manifest-pdv.webmanifest`, `manifest-erp.webmanifest`, `manifest-entregador.webmanifest` — dados dos apps instaláveis.
 - `entregador.html`, `entregador.css`, `entregador.js` — app do entregador (Daggo Entregas); `entregador.html` também é acessível pelo botão **Entregas** no topo do ERP e por **Vendas → Entregas**.
 - `pdv.html`, `pdv.css`, `pdv.js` — app do PDV; `erp.html`, `erp.css`, `erp.js` — ERP.
