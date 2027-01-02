@@ -3723,34 +3723,57 @@ const handleCreateSale = async (body, { seller } = {}) => {
     erp.preSales = Array.isArray(erp.preSales) ? erp.preSales : [];
     const exists = erp.preSales.some((p) => String(p.saleId || p.id || '') === String(sale.id));
     if (!exists) {
-      const _pay = sale?.pagamento;
-      const _payObj = (_pay && typeof _pay === 'object' && !Array.isArray(_pay)) ? _pay : {};
-      const _metodoRaw = String(
-        (typeof _pay === 'string' ? _pay : '') ||
-        _payObj.metodo || _payObj.forma || _payObj.method || _payObj.tipo ||
-        (Array.isArray(_payObj.metodos) ? (typeof _payObj.metodos[0] === 'string' ? _payObj.metodos[0] : (_payObj.metodos[0]?.metodo || _payObj.metodos[0]?.forma || '')) : '') ||
-        ''
-      ).toLowerCase().trim();
-      const _metodoLabel = ({ pix:'Pix', boleto:'Boleto', a_prazo:'A prazo (boleto)', crediario:'Credi?rio', dinheiro:'Dinheiro', cash:'Dinheiro', cartao_credito:'Cart?o de cr?dito', cartao_debito:'Cart?o de d?bito', credito:'Cart?o de cr?dito', debito:'Cart?o de d?bito', transferencia:'Transfer?ncia' }[_metodoRaw] || (_metodoRaw ? _metodoRaw : ''));
-      const _noteParts = [];
-      if (_metodoRaw === 'a_prazo' && _payObj.prazoDias) _noteParts.push(`Prazo: ${_payObj.prazoDias} dia(s)`);
-      erp.preSales.unshift({
-        id: `pv-${Date.now().toString(36)}${Math.random().toString(36).slice(2,7)}`,
-        saleId: sale.id,
-        date: String(sale.criadoEm || '').slice(0,10) || todaySP(),
-        customer: sale.cliente?.nome || 'Consumidor final',
-        phone: sale.cliente?.telefone || '',
-        seller: sale.vendedor || '',
-        total: Number(sale.total) || 0,
-        status: 'aguardando_pagamento',
-        payment: sale.pagamento || '',
-        method: _metodoLabel || _metodoRaw || '',
-        note: _noteParts.join(' | '),
-        items: (Array.isArray(sale.itens)?sale.itens:[]).map(it => ({ name: it.nome, qty: it.qtd, price: it.precoUnit, code: it.code })),
-        charge: sale.charge || null,
-        origin: 'pdv',
-        createdAt: new Date().toISOString()
-      });
+      // Verifica se já existe pré-venda para este localId (venda offline)
+      const localExists = erp.preSales.some((p) => String(p.localId || '') === String(sale.localId));
+      if (localExists && sale.localId) {
+        // Atualiza a pré-venda existente com o novo saleId
+        const preSale = erp.preSales.find((p) => String(p.localId || '') === String(sale.localId));
+        if (preSale) {
+          preSale.saleId = sale.id;
+          preSale.status = 'aguardando_pagamento';
+          preSale.total = Number(sale.total) || 0;
+          preSale.customer = (sale.cliente?.nome && sale.cliente?.nome.trim()) ? sale.cliente.nome : 'Consumidor final';
+          preSale.phone = sale.cliente?.telefone || '';
+          preSale.seller = sale.vendedor || '';
+          preSale.payment = sale.pagamento || '';
+          preSale.method = preSale.method || (sale.pagamento === 'dinheiro' ? 'Dinheiro' : sale.pagamento);
+          preSale.items = (Array.isArray(sale.itens) ? sale.itens : []).map(it => ({ name: it.nome, qty: it.qtd, price: it.precoUnit, code: it.code }));
+          preSale.charge = sale.charge || null;
+          preSale.origin = 'pdv';
+          preSale.createdAt = preSale.createdAt || new Date().toISOString();
+          preSale.localId = sale.localId;
+        }
+      } else {
+        const _pay = sale?.pagamento;
+        const _payObj = (_pay && typeof _pay === 'object' && !Array.isArray(_pay)) ? _pay : {};
+        const _metodoRaw = String(
+          (typeof _pay === 'string' ? _pay : '') ||
+          _payObj.metodo || _payObj.forma || _payObj.method || _payObj.tipo ||
+          (Array.isArray(_payObj.metodos) ? (typeof _payObj.metodos[0] === 'string' ? _payObj.metodos[0] : (_payObj.metodos[0]?.metodo || _payObj.metodos[0]?.forma || '')) : '') ||
+          ''
+        ).toLowerCase().trim();
+        const _metodoLabel = ({ pix:'Pix', boleto:'Boleto', a_prazo:'A prazo (boleto)', crediario:'Credi?rio', dinheiro:'Dinheiro', cash:'Dinheiro', cartao_credito:'Cart?o de cr?dito', cartao_debito:'Cart?o de d?bito', credito:'Cart?o de cr?dito', debito:'Cart?o de d?bito', transferencia:'Transfer?ncia' }[_metodoRaw] || (_metodoRaw ? _metodoRaw : ''));
+        const _noteParts = [];
+        if (_metodoRaw === 'a_prazo' && _payObj.prazoDias) _noteParts.push(`Prazo: ${_payObj.prazoDias} dia(s)`);
+        erp.preSales.unshift({
+          id: `pv-${Date.now().toString(36)}${Math.random().toString(36).slice(2,7)}`,
+          saleId: sale.id,
+          date: String(sale.criadoEm || '').slice(0,10) || todaySP(),
+          customer: (sale.cliente?.nome && sale.cliente?.nome.trim()) ? sale.cliente.nome : 'Consumidor final',
+          phone: sale.cliente?.telefone || '',
+          seller: sale.vendedor || '',
+          total: Number(sale.total) || 0,
+          status: 'aguardando_pagamento',
+          payment: sale.pagamento || '',
+          method: _metodoLabel || _metodoRaw || '',
+          note: _noteParts.join(' | '),
+          items: (Array.isArray(sale.itens)?sale.itens:[]).map(it => ({ name: it.nome, qty: it.qtd, price: it.precoUnit, code: it.code })),
+          charge: sale.charge || null,
+          origin: 'pdv',
+          createdAt: new Date().toISOString(),
+          localId: sale.localId || ''
+        });
+      }
       await saveErp(erp);
     }
   } catch (e) {
