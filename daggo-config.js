@@ -4,6 +4,7 @@
    Para trocar o endereço (sem botão flutuante, para não atrapalhar o uso):
    - PDV: engrenagem no topo -> Configurações -> campo "Endereço do servidor".
    - Entregas: engrenagem no topo da tela.
+   - Produção: botão "Verificar atualização" na tela "Ligar com o ERP".
    - Nos dois: link "Configurar servidor" na tela de login. */
 (function () {
   'use strict';
@@ -189,6 +190,52 @@
     return true;
   }
 
+  /* Produção (APK): botão de atualização do aplicativo dentro de
+     "Ligar com o ERP". O "Baixar este HTML" não faz sentido dentro do APK. */
+  function addProducaoUpdateField() {
+    var form = document.getElementById('erpForm');
+    var view = document.getElementById('view-ajustes');
+    if (!form || !view) return false;
+    var dl = document.getElementById('btnDownload');
+    if (dl) dl.style.display = 'none';
+    if (document.getElementById('daggoAppUpdatePanel')) return true;
+
+    var panel = document.createElement('div');
+    panel.id = 'daggoAppUpdatePanel';
+    panel.className = 'panel';
+    panel.style.cssText = 'margin-top:14px';
+
+    var title = document.createElement('div');
+    title.style.cssText = 'font-weight:700;font-size:15px;margin-bottom:4px';
+    title.textContent = 'Atualização do aplicativo';
+    panel.appendChild(title);
+
+    var status = document.createElement('p');
+    status.id = 'updateStatus';
+    status.style.cssText = 'margin:0 0 12px;font-size:13px;color:#a8a29a';
+    status.textContent = 'App Android';
+    panel.appendChild(status);
+
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'btnAppUpdateConfig';
+    btn.className = 'btn-grad';
+    btn.style.cssText = 'width:100%;justify-content:center;min-height:52px;padding:14px 18px;font-size:16px';
+    var lbl = document.createElement('span');
+    lbl.id = 'btnAppUpdateLabel';
+    lbl.textContent = 'Verificar atualização';
+    btn.appendChild(lbl);
+    panel.appendChild(btn);
+
+    var hint = document.createElement('p');
+    hint.style.cssText = 'margin:10px 0 0;font-size:12px;color:#a8a29a;line-height:1.45';
+    hint.textContent = 'Baixa e instala o APK mais recente publicado no GitHub.';
+    panel.appendChild(hint);
+
+    if (form.parentNode) form.parentNode.insertBefore(panel, form.nextSibling);
+    return true;
+  }
+
   /* No APK, os botoes de atualizar (barra superior, menu lateral, config e
      cartão de atualizações) verificam/baixam o APK novo pelo GitHub Releases
      usando a ponte nativa, em vez de tentar atualizar o servidor do PC. */
@@ -243,6 +290,7 @@
     if (old) old.remove();
     addLoginServerLink();
     if (!addPdvConfigField()) addEntregasTopButton();
+    addProducaoUpdateField();
     setupNativeUpdaterUi();
   }
 

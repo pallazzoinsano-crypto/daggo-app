@@ -84,7 +84,7 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v${VERSION}"
-          NOTES="Atualização automática do Daggo ERP, PDV e Entregas ${VERSION}."
+          NOTES="Atualização automática do Daggo ERP, PDV, Entregas e Produção ${VERSION}."
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --title "$VERSION" --target "$GITHUB_SHA" --notes "$NOTES" --draft
           fi
@@ -94,6 +94,7 @@ jobs:
             "dist/latest.yml" \
             "../mobile-dist/Daggo-PDV.apk" \
             "../mobile-dist/Daggo-Entregas.apk" \
+            "../mobile-dist/Daggo-Producao.apk" \
             --clobber
           gh release edit "$TAG" --title "$VERSION" --notes "$NOTES" --draft=false --prerelease=false --latest
 
@@ -106,3 +107,4 @@ jobs:
           echo "- Atualização automática do PC: \`latest.yml\` publicado junto no GitHub Releases" >> "$GITHUB_STEP_SUMMARY"
           echo "- Android PDV: \`Daggo-PDV.apk\` (versão ${{ steps.version.outputs.version }})" >> "$GITHUB_STEP_SUMMARY"
           echo "- Android Entregas: \`Daggo-Entregas.apk\` (versão ${{ steps.version.outputs.version }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Android Produção: \`Daggo-Producao.apk\` (versão ${{ steps.version.outputs.version }})" >> "$GITHUB_STEP_SUMMARY"

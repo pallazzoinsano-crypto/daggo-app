@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 <#
-Gera os APKs do Daggo PDV e do Daggo Entregas a partir do código web do projeto.
+Gera os APKs do Daggo PDV, do Daggo Entregas e do Daggo Produção a partir do código web do projeto.
 Requisitos: JDK 17+ e Android SDK (build-tools + platform) instalados nesta máquina.
 Exemplo:
   powershell -ExecutionPolicy Bypass -File mobile\build-apk.ps1
@@ -8,7 +8,7 @@ Exemplo:
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('all', 'pdv', 'entregas')]
+    [ValidateSet('all', 'pdv', 'entregas', 'producao')]
     [string]$Only = 'all',
     [string]$Version = '',
     [string]$OutputDir = 'D:\Daggo Instaladores\APK',
@@ -138,6 +138,18 @@ $apps = @(
         MainHtml = 'entregador.html'
         Files = @('ia.css', 'ia.js', 'pwa-update.js', 'daggo-config.js', 'icon.svg', 'entregador.html', 'entregador.css', 'entregador.js', 'manifest-entregador.webmanifest')
         Dirs = @('assets', 'icons', 'vendor\leaflet')
+    },
+    [ordered]@{
+        Key = 'producao'
+        Package = 'br.com.daggoquimica.producao'
+        Label = 'Daggo Produção'
+        StartUrl = 'file:///android_asset/www/producao.html'
+        Icon = Join-Path $androidSrcDir 'icons\producao-192.png'
+        BaseName = 'Daggo-Producao'
+        UpdateAsset = 'Daggo-Producao.apk'
+        MainHtml = 'producao.html'
+        Files = @('daggo-config.js', 'producao.html')
+        Dirs = @()
     }
 )
 
