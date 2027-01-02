@@ -264,7 +264,10 @@
     try {
       const raw = localStorage.getItem(CUSTOMER_KEY);
       const c = raw ? JSON.parse(raw) : null;
-      return c && c.nome ? { nome: String(c.nome).slice(0, 120), telefone: String(c.telefone || '').slice(0, 30) } : null;
+      if (!c || !c.nome) return null;
+      const nome = String(c.nome).trim();
+      if (nome.toLowerCase() === 'consumidor final') return null;
+      return { nome: nome.slice(0, 120), telefone: String(c.telefone || '').slice(0, 30) };
     } catch { return null; }
   }
 
@@ -1701,7 +1704,7 @@
         bandeira: p.bandeira || '', autorizacao: p.autorizacao || '',
         valorRecebido: round2(p.valorRecebido != null ? p.valorRecebido : p.valor)
       })),
-      cliente: { nome: state.customer?.nome || '', telefone: state.customer?.telefone || '' },
+      cliente: { nome: state.customer?.nome || 'Consumidor final', telefone: state.customer?.telefone || '' },
       vendedor: hasSellerAuth() ? (state.sellerSession?.name || state.seller || '') : (state.seller || ''),
       tabelaPreco: state.priceTable || '',
       observacao: String($('saleNote')?.value || '').trim().slice(0, 500),
