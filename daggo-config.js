@@ -19,7 +19,8 @@
 
   var saved = '';
   try { saved = normalize(localStorage.getItem(KEY)); } catch (e) { /* ignore */ }
-  window.DAGGO_SERVER = saved || DEFAULT_SERVER;
+  // Default to localhost:3109 (port configured in .env), fallback to 3000 if no saved value
+  window.DAGGO_SERVER = saved || normalize('http://localhost:3109') || normalize(DEFAULT_SERVER);
   window.DAGGO_APK = true;
 
   var originalFetch = window.fetch.bind(window);
@@ -110,7 +111,7 @@
     input.autocomplete = 'off';
     input.autocapitalize = 'off';
     input.spellcheck = false;
-    input.placeholder = 'http://192.168.0.126:3000';
+    input.placeholder = 'http://192.168.0.126:3109';
     input.value = window.DAGGO_SERVER;
     input.style.flex = '1';
     row.appendChild(input);

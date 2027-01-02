@@ -136,7 +136,10 @@
   function toCSV(headers, rows) { return '\uFEFF' + headers.map(csvCell).join(';') + '\r\n' + rows.map((r) => r.map(csvCell).join(';')).join('\r\n'); }
 
   // ---------- API ----------
-  function apiBase() { return window.location.protocol === 'file:' ? (state.apiBase || 'http://localhost:3000') : window.location.origin; }
+  function apiBase() {
+    if (window.DAGGO_SERVER) return String(window.DAGGO_SERVER).replace(/\/+$/, '');
+    return window.location.protocol === 'file:' ? (state.apiBase || 'http://localhost:3000') : window.location.origin;
+  }
   async function resolveApiBase() {
     if (window.location.protocol !== 'file:') return window.location.origin;
     if (state.apiBase) return state.apiBase;

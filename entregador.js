@@ -520,7 +520,14 @@
   // =====================================================================
   // API
   // =====================================================================
+  function getApiBase() {
+    if (window.DAGGO_SERVER) return String(window.DAGGO_SERVER).replace(/\/+$/, '');
+    return window.location.protocol === 'file:' ? 'http://localhost:3000' : window.location.origin;
+  }
+
   async function driverRequest(path, { method = 'GET', body, token, timeout = 25000 } = {}) {
+    const apiBase = getApiBase();
+    const fullPath = path.startsWith('http://') || path.startsWith('https://') ? path : apiBase + path;
     const useToken = token === undefined ? state.token : token;
     const headers = { 'x-driver-token': useToken };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -528,7 +535,7 @@
     const timer = setTimeout(() => ctrl.abort(), timeout);
     let res;
     try {
-      res = await fetch(path, {
+      res = await fetch(fullPath, {
         method,
         headers,
         body: body !== undefined ? JSON.stringify(body) : undefined,

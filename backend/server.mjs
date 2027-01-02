@@ -48,7 +48,7 @@ try {
   if (typeof process.loadEnvFile === 'function') process.loadEnvFile(envPath);
 } catch { /* .env ausente: o servidor abre sem integrações configuradas */ }
 
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT) || 3109;
 let ASAAS_ENV = '';
 let ASAAS_API_KEY = '';
 let ASAAS_BASE_URL = '';
