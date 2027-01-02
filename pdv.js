@@ -184,7 +184,7 @@
 
   function apiBase() {
     if (window.DAGGO_SERVER) return String(window.DAGGO_SERVER).replace(/\/+$/, '');
-    if (window.location.protocol === 'file:') return 'http://localhost:3000';
+    if (window.location.protocol === 'file:') return 'http://localhost:3109';
     return window.location.origin;
   }
 
